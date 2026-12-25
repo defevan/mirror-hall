@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ALLOW = {
     ".gitignore", "LICENSE", "README.md", "CONTRIBUTING.md",
     "assets/LICENSE-community.txt", "assets/NOTICE", "assets/hooded.png",
+    "docs/media/gameplay.gif", "docs/media/gameplay.mp4",
     "patch.py", "requirements.txt", "src/arrow-art.asm",
     "src/browser.asm", "src/glyphs.asm", "src/make_art.py",
     "src/walk-art1.asm", "src/walk-art2.asm", "tests/rebuild_reference.py", "tests/synthetic_fixture.py",
@@ -21,6 +22,11 @@ ALLOW = {
 }
 TEST = re.compile(r"tests/(?:check|extra|art|startup|cancel|buttons)_v[0-9]+\.py")
 MIT_PNG_SHA256 = "8098fb86f66ff9796d2f9f8f2a9f01c45746b7f7608fd6b28fc687e976a63682"
+# Exact owner-reviewed synthetic capture, not an executable or ROM artifact.
+DEMO_MEDIA_SHA256 = {
+    "docs/media/gameplay.gif": "8342a762b6af8975355c25cfa789c2c59926a76f1c42c68a8202a29cdbe4e7b1",
+    "docs/media/gameplay.mp4": "23f918796cdfea850686868637b49be1fef054d586b40b65343ce4e1d6539ed6",
+}
 SUSPICIOUS = {
     "private path": re.compile(rb"(?<![A-Za-z0-9])/(?:home|Users|root|workspace)/[A-Za-z0-9_.-]+"),
     "private key": re.compile(rb"-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----"),
@@ -76,6 +82,11 @@ def audit():
         if paths[sha]=={"assets/hooded.png"}:
             require(hashlib.sha256(data).hexdigest()==MIT_PNG_SHA256, "MIT asset checksum")
             continue
+        if len(paths[sha]) == 1 and next(iter(paths[sha])) in DEMO_MEDIA_SHA256:
+            require(hashlib.sha256(data).hexdigest() ==
+                    DEMO_MEDIA_SHA256[next(iter(paths[sha]))],
+                    "synthetic gameplay demo checksum")
+            continue
         require(b"\0" not in data, "unexpected binary blob")
         try:
             data.decode("utf-8")
@@ -86,7 +97,7 @@ def audit():
     require(not git("fsck","--full","--no-reflogs","--unreachable").strip(),
             "unreachable objects; review before publication")
     print(f"Source-only history audit: {len(refs)} commits, {dict(counts)}, "
-          "only the exact MIT PNG binary; no suspicious text patterns.")
+          "only the exact MIT PNG and reviewed synthetic gameplay media; no suspicious text patterns.")
 
 
 if __name__=="__main__":

@@ -4,6 +4,12 @@ A native pixel-art portal-world ROM browser for the EverDrive-GB X7.
 Walk through a hall of mirrors to choose games and folders instead of
 navigating a list.
 
+[![Mirror Hall gameplay: enter a folder, walk right into another room, and start a game](docs/media/gameplay.gif)](docs/media/gameplay.mp4?raw=true)
+
+[Watch or download the 7-second MP4](docs/media/gameplay.mp4?raw=true).
+Recorded in the V14 simulator with synthetic filenames; footage ends at the
+original game-loader handoff, before running a game.
+
 **V14 is an experimental, source-only local patch.** It is not firmware,
 not a standalone OS, and not an official Krikzz product. This repository
 does not distribute original or modified proprietary OS files.
