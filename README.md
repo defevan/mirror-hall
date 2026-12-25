@@ -3,7 +3,7 @@
 A native pixel-art portal-world ROM browser for the EverDrive-GB X7,
 inspired by walking through game worlds rather than navigating a list.
 This is a source-only local patch, not a replacement firmware or an
-official Krikzz product. **Current candidate: V8 (V7 preserved in Git history).**
+official Krikzz product. **Current candidate: V9 (V7 and V8 preserved in Git history).**
 
 Target: genuine EverDrive-GB X7 Model 17 Rev.E, OS 1.06, FPGA 07, on
 Game Boy Color. It replaces the browser presentation and direction
@@ -12,17 +12,20 @@ game loader, saves, RTC, in-game menu, and other overlays. Exact stock
 input and bounds are enforced. No proprietary OS or ROM binaries are
 included.
 
-## V8 visual changes
+## V9 refinements
 
-- Full square brackets around mirrors, with CGB background priority.
-- Compact bottom title strip and free walking down to y120.
-- Long title marquee caches the display record (up to 224 bytes) and
-  scrolls one glyph every eight frames after a 60-frame pause, with
-  no repeated SD reads. It pauses at the end and resets on focus change.
-- Bouncing side chevrons identify adjacent map segments.
-- Room transitions and handoff to stock dialogs blank LCD only during
-  VBlank, render the complete hidden map/attributes/pose, then enable
-  the completed image. Physical display behavior still needs testing.
+- **Normalized diagonals:** axial speed remains 2px per frame; fractional
+  carry alternates 1px/2px diagonal components for near-constant Euclidean
+  speed, with precise reversal and safe boundary clamps.
+- **Transparent focus cursor:** four native 8×16 hardware objects overlay
+  the existing room instead of replacing floor cells. CGB OAM ordering
+  keeps cursor ink above overlapping actor pixels and leaves the
+  underlying portal/floor intact.
+- **Quieter arrows:** one-pixel chevrons bounce by 1px every 16 frames,
+  only where a neighboring map segment exists.
+
+V8's compact title strip, long-name marquee, six directional walk poses
+and VBlank-hidden room/dialog transitions remain intact.
 
 ## Controls
 
@@ -41,7 +44,7 @@ included.
 
 ## Build locally
 
-Python 3.13 and Pillow 12.3.0 were used for V8. Set up a local virtual
+Python 3.13 and Pillow 12.3.0 were used for V9. Set up a local virtual
 environment and install the pinned dependency:
 
 ```sh
@@ -82,17 +85,18 @@ not download stock OS files.
 ```sh
 python src/make_art.py
 python patch.py
-python tests/check_v8.py
+python tests/check_v9.py
+python tests/extra_v9.py
 ```
 
 The art generator regenerates the tile source from the included licensed
 sprite strip and original procedural floor/mirror art. Matching
-bytes are embedded in the V8 browser assembly. The patcher writes only
+bytes are embedded in the V9 browser assembly. The patcher writes only
 the local ignored file `private/test-card/GBCSYS/GBCOS.BIN`; expected
-V8 SHA-256:
+V9 SHA-256:
 
 ```text
-ddffc89d6f3900f32fb9c835e16d644506d0f7608c159260e54bf77430421a7d
+a06f53c76a72f5e58c2c96405a26cd4d324261923d03f1703044912eff885aff
 ```
 
 Keep the entire `private/` directory off Git. The build never requires
@@ -113,19 +117,23 @@ simulation tests are not a guarantee of every hardware/save/RTC behavior.
 
 ## Verification and scope
 
-V8 uses bounded overlay replacement, exact stock SHA and byte comparison
-to guard original unchanged regions. The independent timing tests check
-1,268 asserted simulated input-frame samples, 2px walking, far-A blocked, nearby
-stock loader handoff, A/B swap, all twelve centered layouts, empty/nested
-rooms, actual map crossings above index 255, six original walk poses,
-OAM horizontal flip, long-name marquee, arrow visibility/animation,
-VBlank-only LCD disable and complete hidden redraw, title rendering
-and bank-0 font preservation.
-They check exact V8 output hash and reject a mutated stock byte. V7
-movement was confirmed on the owner’s physical hardware; V8 has not
-yet had a physical card test. No hardware was accessed during repository
-preparation. Reports and preview images are local, not part of the source
-release.
+V9 uses the same audited browser direction/presentation ranges and
+palette data as V8; no new original code regions are overwritten. Exact
+stock SHA and byte-range guards reject incompatible input. Core and
+extra timing tests check 2,264 asserted simulated frame samples:
+centered layouts, nested/empty rooms, edge crossings, long-name marquee
+and reset, exact stock loader handoff (including index 272), A/B swap,
+six directional poses, normalized diagonal motion and reversal, native
+transparent cursor/background pixel equality and real actor overlap,
+quiet arrow phases, VBlank-only LCD hides and full hidden redraws.
+Stable-proximity movement takes one simulated frame; occasional focus
+changes can take two frames due to safe OAM scheduling. No full-room
+redraw occurs for normal movement or focus changes.
+
+The exact V9 binary hash and a mutated input rejection are verified.
+V7 and V8 were tested on the owner's physical hardware; V9 awaits its
+physical test. No hardware was accessed during repository preparation.
+Reports and preview images are local, not part of the source release.
 
 ## License and attribution
 

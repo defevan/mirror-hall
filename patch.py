@@ -29,7 +29,7 @@ def build(stock):
         code7,seven=assemble(g,0xa682,labels);labels.update(seven)
     print('layout bytes',len(code1),'/377,',len(code2),'/675,',len(code3),'/525,',len(code4),'/272,',len(code5),'/97,',len(code6),'/294,',len(code7),'/88')
     if len(code1)>377 or len(code2)>LIMIT-ORIGIN or len(code3)>0xa297-0xa08a or len(code4)>0xa613-0xa503 or len(code5)>0xa677-0xa616 or len(code6)>0xa9ba-0xa894 or len(code7)>0xa6da-0xa682:raise ValueError('Overlay scratch too small')
-    if labels['glyphs']+256 != ORIGIN+len(code2):raise ValueError('Art size/bounds mismatch')
+    if labels['glyphs']+272 != ORIGIN+len(code2):raise ValueError('Art size/bounds mismatch')
     if stock[OFFSET(ORIGIN):OFFSET(LIMIT)]!=bytes([255])*(LIMIT-ORIGIN):raise ValueError('Browser scratch not blank')
     region=[];d=bytearray(stock)
     def write(address,old,new,purpose):

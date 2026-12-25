@@ -167,29 +167,7 @@ cell_done:
     pop hl
     pop bc
     ret
-; Corner bracket map cells and per-cell CGB flips/priority, removed to floor.
-focus:
-    call cell_pos
-    ld de,$ffdf
-    add hl,de
-    ld b,$89
-    call focus_cell
-    inc hl
-    inc hl
-    inc hl
-    inc hl
-    set 5,b
-    call focus_cell
-    ld de,124
-    add hl,de
-    res 5,b
-    set 6,b
-    call focus_cell
-    inc hl
-    inc hl
-    inc hl
-    inc hl
-    set 5,b
+; Edge marker tile/attribute helper only (cursor uses OAM).
 focus_cell:
     call vwait
     ld a,c
@@ -206,6 +184,51 @@ focus_attr:
     ld [hl],a
     xor a
     ldh [$4f],a
+    ret
+draw_corners:
+    ld a,[near_slot]
+    cp $ff
+    jp z,clear_corners
+    call coords
+    ld a,b
+    add a
+    add a
+    add a
+    ld b,a
+    ld a,c
+    add a
+    add a
+    add a
+    add 8
+    ld c,a
+    call oam_wait
+    ld hl,$fe00
+    ld d,$1e
+    ld e,8
+    call corner_obj
+    ld a,b
+    add 32
+    ld b,a
+    set 5,e
+    call corner_obj
+    ld a,c
+    add 24
+    ld c,a
+    set 6,e
+    call corner_obj
+    ld a,b
+    sub 32
+    ld b,a
+    res 5,e
+corner_obj:
+    ld a,c
+    ld [hl+],a
+    ld a,b
+    ld [hl+],a
+    ld a,d
+    ld [hl+],a
+    ld a,e
+    ld [hl+],a
     ret
 piece2:
 oam_wait:
@@ -286,11 +309,7 @@ full_flush:
 dirty_flush:
     call dirty_title
 paint_focus:
-    ld a,[near_slot]
-    cp $ff
-    ret z
-    ld c,$1e
-    jp focus
+    jp draw_corners
 empty_flush:
     push hl
     xor a
@@ -339,7 +358,7 @@ room_on:
     ld [active],a
     ld hl,$80f0
     ld de,glyphs
-    ld bc,256
+    ld bc,272
     call upload
     ld hl,$8200
     ld de,walk_art1
@@ -377,7 +396,7 @@ avatar_move:
     add 16
     ld c,a
     call oam_wait
-    ld hl,$fe00
+    ld hl,$fe10
     ld a,c
     ld [hl+],a
     ld a,b
@@ -474,6 +493,19 @@ pose_idle:
     ld a,[face_attr]
     ld e,a
     ret
+clear_corners:
+    call oam_wait
+    ld b,4
+clear_objs:
+    ld hl,$fe00
+    ld de,4
+    xor a
+objs_loop:
+    ld [hl],a
+    add hl,de
+    dec b
+    jr nz,objs_loop
+    ret
 glyphs:
     db $fc,$fc,$80,$80,$00,$00,$00,$00,$00,$00,$00,$00,$04,$04,$00,$00
     db $00,$00,$01,$00,$07,$01,$07,$03,$0e,$07,$0a,$03,$1c,$0f,$1c,$0f
@@ -491,7 +523,7 @@ glyphs:
     db $e0,$00,$10,$e0,$08,$f0,$04,$f8,$32,$cc,$f2,$0c,$da,$24,$aa,$74
     db $da,$24,$fa,$04,$f6,$08,$cf,$30,$7f,$80,$ff,$00,$e7,$18,$7e,$00
     db $00,$00,$00,$00,$00,$00,$0f,$00,$0f,$07,$0c,$04,$0c,$04,$0c,$04
-
+    db $00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00
 piece3:
 ; A08A..A296: audited stock directional handlers and wait only.
 ; No stack frame changes. A/B/Select/Start go to original dispatcher A297.
@@ -555,6 +587,7 @@ walk:
     and $f0
     jp z,update_player
 moving:
+    call choose_step
     ld hl,px
     ld a,[held]
     bit 4,a
@@ -562,8 +595,12 @@ moving:
     ld a,[hl]
     cp 144
     jr nc,edge_right
-    inc [hl]
-    inc [hl]
+    add b
+    cp 145
+    jr c,store_x
+    ld a,144
+store_x:
+    ld [hl],a
     jr walk_y
 walk_left:
     bit 5,a
@@ -571,14 +608,12 @@ walk_left:
     ld a,[hl]
     or a
     jr z,edge_left
-    dec [hl]
-    dec [hl]
-    jr walk_y
+    sub b
+    jr nc,store_x
+    xor a
+    jr store_x
 edge_right:
-    ld hl,page_start
-    ld a,[hl+]
-    ld h,[hl]
-    ld l,a
+    call load_page_start
     ld de,12
     add hl,de
     ld d,h
@@ -596,10 +631,7 @@ edge_right:
     ld [px],a
     jr backing_room
 edge_left:
-    ld hl,page_start
-    ld a,[hl+]
-    ld h,[hl]
-    ld l,a
+    call load_page_start
     or h
     jr z,walk_y
     ld de,$fff4
@@ -624,46 +656,39 @@ walk_y:
     ld a,[hl]
     or a
     jr z,update_player
-    dec [hl]
-    dec [hl]
-    jr update_player
+    sub b
+    jr nc,store_y
+    xor a
+    jr store_y
 walk_down:
     bit 7,a
     jr z,update_player
     ld a,[hl]
     cp 120
     jr nc,update_player
-    inc [hl]
-    inc [hl]
+    add b
+    cp 121
+    jr c,store_y
+    ld a,120
+store_y:
+    ld [hl],a
 update_player:
     call avatar_move
     call hit_test
     ld hl,near_slot
     cp [hl]
     jp z,settled_frame
-    ld b,a
-    ld a,[hl]
-    ld [hl],b
-    cp $ff
-    jr z,no_old_focus
-    push bc
-    ld c,$0f
-    call focus
-    pop bc
-no_old_focus:
-    ld a,b
+    ld [hl],a
     cp $ff
     jr nz,approach
+    call clear_corners
     call clear_title_buffer
     call dirty_title
     jp world_loop
 approach:
     ld e,a
     ld d,0
-    ld hl,page_start
-    ld a,[hl+]
-    ld h,[hl]
-    ld l,a
+    call load_page_start
     add hl,de
     ld a,l
     ld [$bc84],a
@@ -828,7 +853,12 @@ pose_alt:
     inc d
     inc d
     ret
+diag_left:
+    sub 106
+    jp diag_store
 piece4:
+diag_phase:
+    db 128
 walk_art1:
     db $07,$00,$08,$07,$10,$0f,$20,$1f,$4c,$33,$4f,$30,$5b,$24,$55,$2e
     db $5b,$24,$5f,$20,$6f,$10,$f3,$0c,$fe,$01,$ff,$00,$e7,$18,$7e,$00
@@ -999,7 +1029,7 @@ settled_frame:
     ld hl,arrow_phase
     inc [hl]
     ld a,[hl]
-    and 7
+    and 15
     jr nz,settled_next
     call draw_arrows
 settled_next:
@@ -1028,9 +1058,9 @@ room_off:
     and $f9
     ldh [$40],a
     call oam_wait
+    ld b,6
+    call clear_objs
     xor a
-    ld [$fe00],a
-    ld [$fe04],a
     ld [active],a
     ld c,a
     inc a
@@ -1049,7 +1079,7 @@ room_off_done:
     ret
 draw_arrows:
     ld a,[arrow_phase]
-    and 8
+    and 16
     ld c,$34
     jr z,arrow_tile
     inc c
@@ -1067,12 +1097,20 @@ arrow_right:
     ld hl,$9913
     ld b,9
     jp focus_cell
-piece7:
-edge_neighbors:
+load_page_start:
     ld hl,page_start
     ld a,[hl+]
     ld h,[hl]
     ld l,a
+    ret
+diag_store:
+    ld [hl],a
+    ret c
+    dec b
+    ret
+piece7:
+edge_neighbors:
+    call load_page_start
     or h
     ld b,0
     jr z,edge_check_right
@@ -1094,6 +1132,22 @@ edge_flags_done:
     ld a,b
     ld [edge_flags],a
     ret
+choose_step:
+    ld b,2
+    ld c,a
+    and $30
+    ret z
+    ld a,c
+    and $c0
+    ret z
+    ld hl,diag_phase
+    ld a,[hl]
+    ; Signed horizontal fractional phase: reversing a diagonal retraces
+    ; the same integer steps (instead of drifting by one pixel).
+    bit 4,c
+    jp z,diag_left
+    add 106
+    jp diag_store
 arrow_art:
-    db $00,$00,$70,$00,$38,$20,$1c,$10,$0e,$08,$1c,$10,$38,$20,$70,$00
-    db $00,$00,$38,$00,$1c,$10,$0e,$08,$07,$04,$0e,$08,$1c,$10,$38,$00
+    db $00,$00,$00,$00,$20,$00,$10,$00,$08,$00,$10,$00,$20,$00,$00,$00
+    db $00,$00,$00,$00,$10,$00,$08,$00,$04,$00,$08,$00,$10,$00,$00,$00

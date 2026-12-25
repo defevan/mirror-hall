@@ -39,7 +39,7 @@ hero=Image.new('L',(16,16));mapping={(101,255,0):0,(7,24,33):1,(134,192,108):2,(
 for y in range(16):
     for x in range(16):hero.putpixel((x,y),mapping[source.getpixel((x,y))])
 tiles=[tile(floor,0,0)]+[tile(normal,x,y) for y in (0,8,16) for x in (0,8,16)]+[tile(room,8,8)]
-tiles += [tile(hero,0,0),tile(hero,0,8),tile(hero,8,0),tile(hero,8,8),tile(bracket,0,0)]
+tiles += [tile(hero,0,0),tile(hero,0,8),tile(hero,8,0),tile(hero,8,8),tile(bracket,0,0),[0]*16]
 text='glyphs:\n'+''.join('    db '+','.join('$%02x'%v for v in t)+'\n' for t in tiles)
 (R/'src'/'glyphs.asm').write_text(text)
 print('art bytes',len(tiles)*16)
@@ -59,7 +59,6 @@ for name,arr in [('walk-art1',extra[:16]),('walk-art2',extra[16:])]:
 arrows=[]
 for xshift in (0,1):
     a=Image.new('L',(8,8),0);d=ImageDraw.Draw(a)
-    d.polygon([(1+xshift,1),(3+xshift,1),(6+xshift,4),(3+xshift,7),(1+xshift,7),(4+xshift,4)],fill=1)
-    d.line([(2+xshift,2),(4+xshift,4),(2+xshift,6)],fill=3)
+    d.line([(2+xshift,2),(4+xshift,4),(2+xshift,6)],fill=1)
     arrows.append(tile(a,0,0))
 (R/'src'/'arrow-art.asm').write_text('arrow_art:\n'+''.join('    db '+','.join('$%02x'%v for v in t)+'\n' for t in arrows))

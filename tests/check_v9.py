@@ -1,4 +1,4 @@
-"""Actual v8 stock-browser/raw-JOYP timing simulator; synthetic FAT32 only."""
+"""Actual v9 stock-browser/raw-JOYP timing simulator; synthetic FAT32 only."""
 from pathlib import Path
 import sys,hashlib,json
 from PIL import Image, ImageDraw, ImageFont
@@ -10,19 +10,19 @@ from emulate import Console,Card,MOUNT,A,B,DOWN,UP,LEFT,RIGHT,SELECT,START
 stock=(R/'private/original/GBCOS.BIN').read_bytes()
 rom,lab,regions,diff=build(stock)
 assert rom==(R/'private/test-card/GBCSYS/GBCOS.BIN').read_bytes()
-assert len(rom)==81920 and lab['glyphs']+256<=0xbc00
-assert lab['walk_art1']==0xa503 and lab['walk_art2']==0xa616
+assert len(rom)==81920 and lab['glyphs']+272<=0xbc00
+assert 0xa503<=lab['walk_art1'] and lab['walk_art1']+256<=0xa613 and lab['walk_art2']==0xa616
 assert stock[:0x1fa4]==rom[:0x1fa4] and stock[0x1fac:0x8000]==rom[0x1fac:0x8000] and stock[0xa000:]==rom[0xa000:]
 # Action dispatch, directory/scanning/page-index computation, stock entry count,
 # save/loader/in-game regions never change.
 for a,b in ((0xa000,0xa08a),(0xa297,0xa500),(0xa677,0xa67f),(0xa6da,0xa6f0),(0xa9ba,0xb95d)):
  assert stock[OFFSET(a):OFFSET(b)]==rom[OFFSET(a):OFFSET(b)],(hex(a),hex(b))
 assert rom[OFFSET(0xa500):OFFSET(0xa503)]==rom[OFFSET(0xa613):OFFSET(0xa616)]==bytes.fromhex('c377a6')
-assert hashlib.sha256(rom).hexdigest()=='ddffc89d6f3900f32fb9c835e16d644506d0f7608c159260e54bf77430421a7d'
+assert hashlib.sha256(rom).hexdigest()=='a06f53c76a72f5e58c2c96405a26cd4d324261923d03f1703044912eff885aff'
 try:build(stock[:-1]+bytes([stock[-1]^1]))
 except ValueError:pass
 else:raise AssertionError('different stock accepted')
-print('PASS exact stock hash, fail closed, original stock actions/directory/loader regions byte-identical; exact V8 output hash')
+print('PASS exact stock hash, fail closed, original stock actions/directory/loader regions byte-identical; exact V9 output hash')
 class Done(Exception):pass
 class Capture(Console):
  def __init__(self,r,tree,raw,keys=(),initial_index=None,swap=False):
@@ -44,11 +44,11 @@ class Capture(Console):
   if a in (0xff69,0xff6b):self.trace[4]+=1
   return super().write(a,v)
  def state(self):
-  return dict(x=self.mem[lab['px']],y=self.mem[lab['py']],near=self.mem[lab['near_slot']],selected=self.word(0xbc84),depth=self.word(0xbc86),count=self.word(0xbc8c),base=self.word(lab['page_start']),visible=self.mem[lab['visible']],trace=tuple(self.trace),reads=len(self.reads)-self.nr,title=self.text()[17:18],name_len=self.mem[lab['name_len']],offset=self.mem[lab['name_offset']],tick=self.mem[lab['marquee_tick']],cache=bytes(self.vram[1][0x400:0x400+self.mem[lab['name_len']]]),clock=self.passed*114+self.beat,map=bytes(self.vram[0][0x1800:0x1c00]),attrs=bytes(self.vram[1][0x1800:0x1c00]),oam=bytes(self.mem[0xfe00:0xfe08]),lcdc=self.mem[0xff40])
+  return dict(x=self.mem[lab['px']],y=self.mem[lab['py']],near=self.mem[lab['near_slot']],selected=self.word(0xbc84),depth=self.word(0xbc86),count=self.word(0xbc8c),base=self.word(lab['page_start']),visible=self.mem[lab['visible']],trace=tuple(self.trace),reads=len(self.reads)-self.nr,title=self.text()[17:18],name_len=self.mem[lab['name_len']],offset=self.mem[lab['name_offset']],tick=self.mem[lab['marquee_tick']],cache=bytes(self.vram[1][0x400:0x400+self.mem[lab['name_len']]]),clock=self.passed*114+self.beat,map=bytes(self.vram[0][0x1800:0x1c00]),attrs=bytes(self.vram[1][0x1800:0x1c00]),oam=bytes(self.mem[0xfe00:0xfe18]),lcdc=self.mem[0xff40])
  def text(self):
   t=super().text()
   if self.mem[0xff40]&2==0:
-   self.dialogs.append((t,bytes(self.vram[1][0x1800:0x1c00]),bytes(self.mem[0xfe00:0xfe08]),self.mem[0xff40]))
+   self.dialogs.append((t,bytes(self.vram[1][0x1800:0x1c00]),bytes(self.mem[0xfe00:0xfe18]),self.mem[0xff40]))
   return t
  def step(self,pc):
   # Fixture only: place stock browser at a known existing entry, before its
@@ -63,7 +63,7 @@ class Capture(Console):
   if pc==0xa9ba:self.calls.append((self.word(0xbc84),self.word(0xbc86),self.word(0xbc8c),self.sp,self.word(self.sp)))
   if pc==0x1784:
    ptr=self.word(self.sp+2)
-   self.loader.append((self.word(0xbc84),self.word(0xbc86),self.word(0xbc8c),bytes(self.mem[ptr:ptr+229]),self.mem[self.sp+4],self.sp,self.mem[0xff40],bytes(self.mem[0xfe00:0xfe08])))
+   self.loader.append((self.word(0xbc84),self.word(0xbc86),self.word(0xbc8c),bytes(self.mem[ptr:ptr+229]),self.mem[self.sp+4],self.sp,self.mem[0xff40],bytes(self.mem[0xfe00:0xfe18])))
    raise Done()
   return super().step(pc)
  def picture(self):
@@ -128,7 +128,7 @@ def check_world(c,desc):
  for i,h in enumerate(c.hist):
   assert 0<=h['x']<=144 and 0<=h['y']<=120
   assert h['lcdc']&6==6
-  assert h['oam'][0]==h['oam'][4]==h['y']+16 and h['oam'][1]==h['x']+8 and h['oam'][5]==h['x']+16
+  assert h['oam'][16]==h['oam'][20]==h['y']+16 and h['oam'][17]==h['x']+8 and h['oam'][21]==h['x']+16
   pos=positions(h['visible'])
   assert (h['map'][8*32] in (0x34,0x35))==bool(h['base']>0),(desc,'left marker',h['base'])
   assert (h['map'][8*32+19] in (0x34,0x35))==bool(h['base']+h['visible']<h['count']),(desc,'right marker',h['base'],h['count'])
@@ -142,13 +142,14 @@ def check_world(c,desc):
    assert h['map'][k+64:k+67]==bytes([0x16,0x17,0x18])
   if h['near']==255:
    assert not any(h['title']) and h['name_len']==0,(desc,'distant title visible',h['title'])
-   assert sum(h['map'][k]==0x1e for k in GRID)==0,(desc,'distant ghost bracket')
+   assert all(h['oam'][i]==0 for i in (0,4,8,12)),(desc,'distant ghost bracket OAM')
   else:
    assert h['near']==expect_near(h),(desc,'wrong proximity',h['x'],h['y'],h['near'],expect_near(h))
    assert h['selected']==h['base']+h['near'],(desc,'wrong selected stock id')
-   cs=corners(pos[h['near']]);assert all(h['map'][k]==0x1e for k in cs)
-   assert [h['attrs'][k] for k in cs]==[0x89,0xa9,0xc9,0xe9]
-   assert sum(h['map'][k]==0x1e for k in GRID)==4
+   # Four real 8x16 corner OBJs with transparent lower tile, earlier OAM
+   # than avatar at slots 4–5. Square corner locations are exactly unchanged.
+   x,y=pos[h['near']];xl=x*8;xr=xl+32;yt=y*8+8;yb=yt+24
+   assert h['oam'][:16]==bytes([yt,xl,0x1e,8,yt,xr,0x1e,0x28,yb,xr,0x1e,0x68,yb,xl,0x1e,0x48]),(desc,'wrong transparent bracket sprites',h['oam'])
    wanted=''.join(chr(v) if 32<=v<127 else ' ' for v in h['cache'][h['offset']:h['offset']+20]).strip()
    assert h['title']==[wanted],(desc,'cached marquee render mismatch',h['title'],wanted)
   if i:
@@ -159,12 +160,11 @@ def check_world(c,desc):
     if n[0]<480:
      assert h['near']==expect_near(h),(desc,'missed nearby portal',h['x'],h['y'])
      assert abs(h['x']-prev['x'])<=2 and abs(h['y']-prev['y'])<=2,(desc,'selection snap')
-     assert n[2]==0 and n[4]==0 and n[3]<=8,(desc,'art reload/full OAM',n)
-     assert n[0]<=30 and n[1]<=10,(desc,'full map redraw',n)
+     assert n[2]==0 and n[4]==0 and n[3]<=24,(desc,'art reload/full OAM',n)
+     assert n[0]<=22 and n[1]<=2,(desc,'full map redraw',n)
      allowed={8*32,8*32+19}
-     for st in (prev,h):
-      if st['near']!=255:allowed.update(corners(pos[st['near']]))
-     assert all(prev['map'][k]==h['map'][k] for k in GRID if k not in allowed),(desc,'moving room background')
+     assert all(prev['map'][k]==h['map'][k] and prev['attrs'][k]==h['attrs'][k] for k in GRID if k not in allowed),(desc,'cursor changed existing background')
+     assert all(h['map'][k]!=0x1e for k in GRID),'cursor must never be a BG tile'
      if h['near']==prev['near']:
       assert n[0]<=22 and n[1]<=2 and n[5]==0 and h['reads']==0,(desc,'unchanged focus caused excessive VRAM or SD I/O',n,h['reads'])
       if h['offset']==prev['offset']:assert n[0]<=2
@@ -179,7 +179,7 @@ def check_world(c,desc):
  for left,right in zip(c.lcd_events[::2],c.lcd_events[1::2]):
   assert left[0]=='hide' and right[0]=='show' and right[3]>=480,(desc,'incomplete hidden map',left,right)
  for t,attr,oam,lcdc in c.dialogs:
-  assert not lcdc&2 and not oam[0] and not oam[4] and not any(attr[k]&8 for k in GRID),(desc,'ghost graphics in stock dialog')
+  assert not lcdc&2 and not any(oam[i] for i in (0,4,8,12,16,20)) and not any(attr[k]&8 for k in GRID),(desc,'ghost graphics in stock dialog')
  print('PASS',desc,len(c.hist),'frame samples,',still,'unchanged focus frames,',changes,'proximity changes,',transitions,'world/room changes; max move frames',round(maxmove,2),'map writes',maxmap,'selection SD reads',maxreads)
  return c
 def identity(x):
@@ -192,7 +192,7 @@ assert c.hist[3]['y']==112 and c.hist[23]['y']==72 and c.hist[-1]['y']==112
 a=check_world(capture(one,[UP]*20+[0,A],[A]),'exact stock launch when within range')
 b=capture(one,keys=[A,A],r=stock)
 assert a.calls==b.calls and list(map(identity,a.loader))==list(map(identity,b.loader)) and a.loader
-assert all(not x[-2]&2 and not x[-1][0] and not x[-1][4] for x in a.loader)
+assert all(not x[-2]&2 and not any(x[-1][i] for i in (0,4,8,12,16,20)) for x in a.loader)
 print('PASS exact stock loader entry and stack, true filename/metadata, sprite cleared before loader')
 # Actual swap setting: physical B acts as logical A.
 sw=check_world(capture(one,[UP]*20+[0,B],[A],swap=True),'original A/B swap option')
@@ -235,13 +235,38 @@ assert all(h['reads']==0 for h in near[1:])
 # Re-enter after leaving: title always restarts.
 mr=check_world(capture(longtree,[UP]*20+[0]*80+[DOWN]*20+[0]*5+[UP]*20+[0]),'marquee resets on focus exit/re-entry')
 assert mr.hist[-1]['offset']==0 and mr.hist[-1]['near']==0
+# Diagonal signed 8-bit fractional carry: both axes always equal magnitude,
+# exact retrace on reversals, average Euclidean path speed vs axial ~2 px/frame.
+from math import hypot
+raw=([UP|RIGHT]*24+[DOWN|LEFT]*24+[UP|LEFT]*24+[DOWN|RIGHT]*24)*4
+norm=check_world(capture({},raw+[0]),'normalized long diagonal sequence with direction reversals')
+steps=[]
+for i in range(1,len(raw)+1):
+ p,q=norm.hist[i-1],norm.hist[i]
+ dx,dy=abs(q['x']-p['x']),abs(q['y']-p['y'])
+ assert dx==dy and dx in (1,2),(i,dx,dy)
+ steps.append(hypot(dx,dy))
+ if i%48==0:assert (q['x'],q['y'])==(72,112),(i,q['x'],q['y'])
+average=sum(steps)/len(steps)
+assert abs(average-2)<0.015,average
+print('PASS diagonal Euclidean average',round(average,6),'vs 2.0 axial, equal-axis steps, precise reversals')
+# Odd pixel coordinates at boundaries; no overshoot in either axis.
+odd=check_world(capture({},[UP|RIGHT]*100+[DOWN|LEFT]*140+[0]),'diagonal clamp / odd endpoints / blocked edges')
+assert odd.hist[100]['x']==144 and odd.hist[100]['y']==0
+assert odd.hist[240]['x']==0 and odd.hist[240]['y']==120
+# Bounded OAM occupancy. All cursor + actor scanline sprites stay under ten.
+for h in norm.hist+mr.hist:
+ for y in range(144):
+  occupied=sum(0<=y-h['oam'][i]+16<16 for i in (0,4,8,12,16,20))
+  assert occupied<=4,(y,occupied)
+print('PASS max four visible hardware objects on any scanline (two corners plus two avatar halves)')
 # Native all-direction actual art uploaded, and each animation uses exact tile IDs.
 poses=check_world(capture(one,[UP]*16+[DOWN]*16+[RIGHT]*16+[LEFT]*16+[0]),'all four directions and two original walk poses')
 # Back frames 24/28, front 1a/20, right 2c/30, mirrored left (2e/32 first tile, attr 28).
-sets=[set(x['oam'][2] for x in poses.hist[i+1:i+17]) for i in (0,16,32,48)]
+sets=[set(x['oam'][18] for x in poses.hist[i+1:i+17]) for i in (0,16,32,48)]
 assert sets==[{0x24,0x28},{0x1a,0x20},{0x2c,0x30},{0x2e,0x32}],sets
-assert all(x['oam'][3]==0x28 for x in poses.hist[49:65])
-assert bytes(poses.vram[1][0xf0:0x1f0])==rom[OFFSET(lab['glyphs']):OFFSET(lab['glyphs'])+256]
+assert all(x['oam'][19]==0x28 for x in poses.hist[49:65])
+assert bytes(poses.vram[1][0xf0:0x200])==rom[OFFSET(lab['glyphs']):OFFSET(lab['glyphs'])+272]
 assert bytes(poses.vram[1][0x200:0x300])==rom[OFFSET(lab['walk_art1']):OFFSET(lab['walk_art1'])+256]
 assert bytes(poses.vram[1][0x300:0x340])==rom[OFFSET(lab['walk_art2']):OFFSET(lab['walk_art2'])+64]
 assert bytes(poses.vram[1][0x340:0x360])==rom[OFFSET(lab['arrow_art']):OFFSET(lab['arrow_art'])+32]
@@ -251,5 +276,5 @@ print('PASS native all six original poses, actual OAM flip, VRAM bank0 font unch
 dest=R/'private/preview'
 dest.mkdir(mode=0o700,parents=True,exist_ok=True)
 for name,t,raw in [('open',one,[]),('near',one,[UP]*20),('walk',tree,[RIGHT]*8),('centered-three',{f'Game {i}.gb':b'' for i in range(3)},[0]),('centered-four',{f'Game {i}.gb':b'' for i in range(4)},[0]),('edge-exit',tree,[0]*16),('long-title',longtree,[UP]*20+[0]*100)]:
- x=capture(t,raw);x.wait(20000);im=x.picture();im.save(dest/f'v8-{name}.png');im.resize((640,576),Image.Resampling.NEAREST).save(dest/f'v8-{name}-4x.png')
+ x=capture(t,raw);x.wait(20000);im=x.picture();im.save(dest/f'v9-{name}.png');im.resize((640,576),Image.Resampling.NEAREST).save(dest/f'v9-{name}-4x.png')
 print('ALL PASS — native source execution and synthetic hardware timing; physical hardware still untested.')
