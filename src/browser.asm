@@ -28,7 +28,7 @@ build_room:
     ld a,[item_idx]
     ld hl,page_end
     cp [hl]
-    jr z,selected
+    jr z,full_portals_done
     call get_entry
     jp nz,$a88f
     call name_address
@@ -41,21 +41,7 @@ build_room:
 room_kind:
     ld a,[slot]
     call cell_pos
-    ld h,d
-    ld l,e
-    ld a,$10
-    call three_tiles
-    ld de,18
-    add hl,de
-    ld a,$13
-    ld [hl+],a
-    ld a,c
-    ld [hl+],a
-    ld a,$15
-    ld [hl],a
-    add hl,de
-    ld a,$16
-    call three_tiles
+    call draw_portal
     ld hl,item_idx
     inc [hl]
     jr nz,next_slot
@@ -65,6 +51,9 @@ next_slot:
     ld hl,slot
     inc [hl]
     jr build_room
+full_portals_done:
+    call draw_return
+    jr selected
 three_tiles:
     ld [hl+],a
     inc a
@@ -86,8 +75,9 @@ selected:
     jp nz,$a88f
     call capture_name
 no_title:
-    ld bc,$0200
-    jp $a871
+    call flush
+    ld e,0
+    jp $a88f
 name_address:
     ld a,[name_ptr]
     ld l,a
@@ -230,15 +220,22 @@ corner_obj:
     ld a,e
     ld [hl+],a
     ret
+settled_frame:
+    call marquee_step
+    ld hl,arrow_phase
+    inc [hl]
+    ld a,[hl]
+    and 15
+    jr nz,settled_next
+    call draw_arrows
+settled_next:
+    jp world_loop
 piece2:
 oam_wait:
-    ldh a,[$40]
-    bit 7,a
-    ret z
     ldh a,[$44]
     cp 144
     jr c,oam_wait
-    cp 152
+    cp 146
     jr nc,oam_wait
     ret
 
@@ -300,7 +297,7 @@ flush:
     jr z,dirty_flush
 full_flush:
     call hide_lcd
-    call $b81d
+    call $09cc
     call room_on
     call paint_focus
     call draw_arrows
@@ -310,18 +307,19 @@ dirty_flush:
     call dirty_title
 paint_focus:
     jp draw_corners
-empty_flush:
-    push hl
+empty_entry:
     xor a
     ld [visible],a
     ld [edge_flags],a
     call init_if_needed
     call clear_title_buffer
     call prepare_room
+    call draw_return
     ; stock already printed "empty" text in grid, replaced by clean room.
     ; No portal to focus when count is zero.
-    pop hl
-    jr full_flush
+    call full_flush
+    ld e,0
+    jp $a88f
 dirty_title:
     ld hl,$c299
     ld de,$9a20
@@ -362,24 +360,11 @@ room_on:
     call upload
     ld hl,$8200
     ld de,walk_art1
-    ld bc,256
-    call upload
-    ld de,walk_art2
-    ld bc,64
+    ld bc,320
     call upload
     ld de,arrow_art
-    ld bc,32
+    ld bc,48
     call upload
-    ; BG palette 1; OBJ palette 0. Only used in the room.
-    ld hl,palettes
-    ld a,$88
-    ldh [$68],a
-    ld c,$69
-    call load_palette
-    ld a,$80
-    ldh [$6a],a
-    ld c,$6b
-    call load_palette
 room_attrs:
     ld c,9
     call attr_grid
@@ -397,31 +382,25 @@ avatar_move:
     ld c,a
     call oam_wait
     ld hl,$fe10
-    ld a,c
-    ld [hl+],a
-    ld a,b
-    ld [hl+],a
-    ld a,d
     bit 5,e
-    jr z,avatar_left_tile
-    add 2
-avatar_left_tile:
-    ld [hl+],a
-    ld a,e
-    ld [hl+],a
-    ld a,c
-    ld [hl+],a
+    jr z,actor_left
+    inc d
+    inc d
+actor_left:
+    call corner_obj
     ld a,b
     add 8
-    ld [hl+],a
-    ld a,d
+    ld b,a
     bit 5,e
-    jr nz,avatar_right_tile
-    add 2
-avatar_right_tile:
-    ld [hl+],a
-    ld a,e
-    ld [hl],a
+    jr z,actor_right
+    dec d
+    dec d
+    jr actor_put
+actor_right:
+    inc d
+    inc d
+actor_put:
+    call corner_obj
     ldh a,[$40]
     or 6
     ldh [$40],a
@@ -463,7 +442,7 @@ active:
 px:
     db 72
 py:
-    db 100
+    db 112
 near_slot:
     db $ff
 prev_buttons:
@@ -506,6 +485,26 @@ objs_loop:
     dec b
     jr nz,objs_loop
     ret
+parent_spawn:
+    ld a,[$bc84]
+    ld hl,page_start
+    sub [hl]
+    call coords
+    ld hl,px
+    ld a,b
+    add a
+    add a
+    add a
+    add 4
+    ld [hl+],a
+    ld a,c
+    add a
+    add a
+    add a
+    add 26
+    ld [hl],a
+    ld a,$1a
+    jp reset_pose
 glyphs:
     db $fc,$fc,$80,$80,$00,$00,$00,$00,$00,$00,$00,$00,$04,$04,$00,$00
     db $00,$00,$01,$00,$07,$01,$07,$03,$0e,$07,$0a,$03,$1c,$0f,$1c,$0f
@@ -539,14 +538,13 @@ frame_input:
     ld a,e
     ld [held],a
     ld hl,prev_buttons
+    and $0f
+    ld c,a
     ld a,[hl]
     cpl
-    and e
-    and $0f
+    and c
     ld b,a
-    ld a,e
-    and $0f
-    ld [hl],a
+    ld [hl],c
     ld a,b
     or a
     jr z,walk
@@ -556,24 +554,23 @@ frame_input:
     jr z,room_action
     ld a,b
     and 3
-    ld c,a
+    cp 1
+    jr z,swap_actions
+    cp 2
+    jr nz,room_action
+swap_actions:
     ld a,b
-    xor c
-    ld b,a
-    ld a,c
-    srl a
-    or b
-    ld b,a
-    ld a,c
-    and 1
-    add a
-    or b
+    xor 3
     ld b,a
 room_action:
+    bit 0,b
+    jr z,action_ok
     ld a,[near_slot]
-    cp $ff
-    jr nz,action_ok
+    cp $fe
+    jr c,action_ok
     res 0,b
+    jr nz,action_ok
+    set 1,b
 action_ok:
     ld a,b
     or a
@@ -613,20 +610,12 @@ walk_left:
     xor a
     jr store_x
 edge_right:
+    ld a,[edge_flags]
+    bit 1,a
+    jr z,walk_y
     call load_page_start
     ld de,12
     add hl,de
-    ld d,h
-    ld e,l
-    ld hl,$bc8c
-    ld a,e
-    sub [hl]
-    inc hl
-    ld a,d
-    sbc [hl]
-    jr nc,walk_y
-    ld h,d
-    ld l,e
     xor a
     ld [px],a
     jr backing_room
@@ -686,6 +675,8 @@ update_player:
     call dirty_title
     jp world_loop
 approach:
+    cp $fe
+    jp z,focus_back
     ld e,a
     ld d,0
     call load_page_start
@@ -703,7 +694,14 @@ hit_next:
     ld a,[hit_index]
     ld hl,visible
     cp [hl]
-    jp nc,hit_none
+    jr c,hit_coords
+    jp nz,hit_none
+    ld a,[$bc86]
+    or a
+    jp z,hit_none
+    ld a,$fe
+    ld [hit_index],a
+hit_coords:
     call coords
     ld a,b
     add a
@@ -714,7 +712,7 @@ hit_next:
     sub [hl]
     add 14
     cp 29
-    jr nc,hit_miss
+    jp nc,hit_miss
     ld a,c
     add a
     add a
@@ -724,13 +722,9 @@ hit_next:
     sub [hl]
     add 14
     cp 29
-    jr nc,hit_miss
+    jp nc,hit_miss
     ld a,[hit_index]
     ret
-hit_miss:
-    ld hl,hit_index
-    inc [hl]
-    jr hit_next
 ; Center 1-3 in one row; 4 in 2x2; 5-6 in 3x2; 7-9 in 3x3;
 ; 10-12 in 4x3. Last partial row independently centered.
 set_layout:
@@ -754,24 +748,42 @@ layout_five:
     jr c,save_layout
     ld b,4
 save_layout:
-    ld a,b
-    ld [row_cols],a
-    ld a,c
-    ld [top_y],a
+    ld hl,row_cols
+    ld [hl],b
+    inc hl
+    ld a,[$bc86]
+    or a
+    jr z,layout_top
+    dec c
+    dec c
+layout_top:
+    ld [hl],c
     call edge_neighbors
 init_if_needed:
     ld a,[active]
     or a
     ret nz
-    ld a,72
-    ld [px],a
-    ld a,112
-    ld [py],a
     ld a,$ff
     ld [near_slot],a
+    ld a,[$bc86]
+    ld hl,last_depth
+    cp [hl]
+    ld [hl],a
+    ret z
+    jp c,parent_spawn
+    ld hl,px
+    ld [hl],68
+    inc hl
+    ld [hl],98
+    ld a,$24
     jp reset_pose
 ; A=slot -> B=x tile, C=y tile.
 coords:
+    cp $fe
+    jr nz,regular_coords
+    ld bc,$080d
+    ret
+regular_coords:
     ld hl,row_cols
     ld b,[hl]
     inc hl
@@ -782,7 +794,7 @@ coords:
     ld a,d
 coord_row:
     cp b
-    jr c,coord_col
+    jp c,coord_col
     sub b
     ld d,a
     ld a,e
@@ -793,6 +805,132 @@ coord_row:
     ld c,a
     ld a,d
     jr coord_row
+pick_pose:
+    ld a,[held]
+    and $f0
+    jp z,pose_idle
+    ld d,$2c
+    ld e,8
+    bit 4,a
+    jr nz,pose_set
+    bit 5,a
+    jp z,pose_vertical
+    set 5,e
+    jr pose_set
+pose_set:
+    ld a,d
+    ld [face_tile],a
+    ld a,e
+    ld [face_attr],a
+    ld hl,anim_tick
+    inc [hl]
+    bit 3,[hl]
+    ret z
+    ld a,d
+    cp $1a
+    jr nz,pose_alt
+    inc d
+    inc d
+pose_alt:
+    inc d
+    inc d
+    inc d
+    inc d
+    ret
+piece4:
+diag_phase:
+    db 128
+walk_art1:
+    db $07,$00,$08,$07,$10,$0f,$20,$1f,$4c,$33,$4f,$30,$5b,$24,$55,$2e
+    db $5b,$24,$5f,$20,$6f,$10,$f3,$0c,$fe,$01,$ff,$00,$e7,$18,$7e,$00
+    db $e0,$00,$10,$e0,$08,$f0,$04,$f8,$32,$cc,$f2,$0c,$da,$24,$aa,$74
+    db $da,$24,$fa,$04,$f6,$08,$cf,$30,$7d,$82,$fd,$02,$ff,$00,$7e,$00
+    db $07,$00,$08,$07,$10,$0f,$27,$18,$4f,$30,$5f,$20,$5f,$20,$5f,$20
+    db $5f,$20,$7f,$00,$ff,$00,$ff,$00,$bf,$40,$bf,$40,$ff,$00,$7e,$00
+    db $e0,$00,$10,$e0,$08,$f0,$e4,$18,$f2,$0c,$fa,$04,$fa,$04,$fa,$04
+    db $fa,$04,$fe,$00,$ff,$00,$ff,$00,$ff,$00,$ff,$00,$e7,$18,$7e,$00
+    db $07,$00,$08,$07,$10,$0f,$27,$18,$4f,$30,$5f,$20,$5f,$20,$5f,$20
+    db $5f,$20,$7f,$00,$ff,$00,$ff,$00,$ff,$00,$ff,$00,$e7,$18,$7e,$00
+    db $e0,$00,$10,$e0,$08,$f0,$e4,$18,$f2,$0c,$fa,$04,$fa,$04,$fa,$04
+    db $fa,$04,$fe,$00,$ff,$00,$ff,$00,$fd,$02,$fd,$02,$ff,$00,$7e,$00
+    db $07,$00,$08,$07,$10,$0f,$23,$1c,$27,$18,$2f,$10,$2f,$10,$2e,$11
+    db $2f,$10,$6f,$10,$97,$68,$b9,$46,$fe,$01,$ff,$00,$ff,$00,$ff,$00
+    db $e0,$00,$10,$e0,$08,$f0,$f4,$08,$fc,$00,$fc,$00,$74,$88,$a8,$dc
+    db $74,$88,$fc,$00,$fc,$00,$f4,$08,$2c,$d0,$fc,$00,$fc,$00,$fc,$00
+
+walk_art2:
+    db $07,$00,$08,$07,$10,$0f,$21,$1e,$23,$1c,$27,$18,$27,$18,$27,$18
+    db $27,$18,$67,$18,$9b,$64,$bc,$43,$ff,$00,$ff,$00,$ff,$00,$ff,$00
+    db $e0,$00,$10,$e0,$08,$f0,$fc,$00,$fc,$00,$fc,$00,$dc,$20,$ac,$70
+    db $dc,$20,$fc,$00,$fc,$00,$fc,$00,$14,$e8,$fc,$00,$fc,$00,$fc,$00
+load_palette:
+    ld b,8
+palette_loop:
+    call vwait
+    ld a,[hl+]
+    ldh [c],a
+    dec b
+    jr nz,palette_loop
+    ret
+hit_none:
+    ld a,$ff
+    ret
+
+upload:
+    call vwait
+    ld a,[de]
+    ld [hl+],a
+    inc de
+    dec bc
+    ld a,b
+    or c
+    jr nz,upload
+    ret
+reset_pose:
+    ld [face_tile],a
+    ld a,8
+    ld [face_attr],a
+    xor a
+    ld [anim_tick],a
+    ret
+
+
+draw_portal:
+    ld h,d
+    ld l,e
+    ld a,$10
+    call three_tiles
+    ld de,18
+    add hl,de
+    ld a,$13
+    ld [hl+],a
+    ld a,c
+    ld [hl+],a
+    ld a,$15
+    ld [hl],a
+    add hl,de
+    ld a,$16
+    jp three_tiles
+draw_return:
+    ld a,[$bc86]
+    or a
+    ret z
+    ld de,$c251
+    ld c,$36
+    jp draw_portal
+
+
+last_depth:
+    db 0
+focus_back:
+    call clear_title_buffer
+    ld hl,back_name
+    call cache_literal
+    call draw_corners
+    call dirty_title
+    jp world_loop
+back_name:
+    db "Back",0
 coord_col:
     ld d,a
     ld a,e
@@ -816,104 +954,7 @@ coord_count:
     add b
     ld b,a
     ret
-pick_pose:
-    ld a,[held]
-    and $f0
-    jp z,pose_idle
-    ld d,$2c
-    ld e,8
-    bit 4,a
-    jr nz,pose_set
-    bit 5,a
-    jr z,pose_vertical
-    set 5,e
-    jr pose_set
-pose_vertical:
-    ld d,$24
-    bit 6,a
-    jr nz,pose_set
-    ld d,$1a
-pose_set:
-    ld a,d
-    ld [face_tile],a
-    ld a,e
-    ld [face_attr],a
-    ld hl,anim_tick
-    inc [hl]
-    bit 3,[hl]
-    ret z
-    ld a,d
-    cp $1a
-    jr nz,pose_alt
-    inc d
-    inc d
-pose_alt:
-    inc d
-    inc d
-    inc d
-    inc d
-    ret
-diag_left:
-    sub 106
-    jp diag_store
-piece4:
-diag_phase:
-    db 128
-walk_art1:
-    db $07,$00,$08,$07,$10,$0f,$20,$1f,$4c,$33,$4f,$30,$5b,$24,$55,$2e
-    db $5b,$24,$5f,$20,$6f,$10,$f3,$0c,$fe,$01,$ff,$00,$e7,$18,$7e,$00
-    db $e0,$00,$10,$e0,$08,$f0,$04,$f8,$32,$cc,$f2,$0c,$da,$24,$aa,$74
-    db $da,$24,$fa,$04,$f6,$08,$cf,$30,$7d,$82,$fd,$02,$ff,$00,$7e,$00
-    db $07,$00,$08,$07,$10,$0f,$27,$18,$4f,$30,$5f,$20,$5f,$20,$5f,$20
-    db $5f,$20,$7f,$00,$ff,$00,$ff,$00,$bf,$40,$bf,$40,$ff,$00,$7e,$00
-    db $e0,$00,$10,$e0,$08,$f0,$e4,$18,$f2,$0c,$fa,$04,$fa,$04,$fa,$04
-    db $fa,$04,$fe,$00,$ff,$00,$ff,$00,$ff,$00,$ff,$00,$e7,$18,$7e,$00
-    db $07,$00,$08,$07,$10,$0f,$27,$18,$4f,$30,$5f,$20,$5f,$20,$5f,$20
-    db $5f,$20,$7f,$00,$ff,$00,$ff,$00,$ff,$00,$ff,$00,$e7,$18,$7e,$00
-    db $e0,$00,$10,$e0,$08,$f0,$e4,$18,$f2,$0c,$fa,$04,$fa,$04,$fa,$04
-    db $fa,$04,$fe,$00,$ff,$00,$ff,$00,$fd,$02,$fd,$02,$ff,$00,$7e,$00
-    db $07,$00,$08,$07,$10,$0f,$23,$1c,$27,$18,$2f,$10,$2f,$10,$2e,$11
-    db $2f,$10,$6f,$10,$97,$68,$b9,$46,$fe,$01,$ff,$00,$ff,$00,$ff,$00
-    db $e0,$00,$10,$e0,$08,$f0,$f4,$08,$fc,$00,$fc,$00,$74,$88,$a8,$dc
-    db $74,$88,$fc,$00,$fc,$00,$f4,$08,$2c,$d0,$fc,$00,$fc,$00,$fc,$00
-
-load_palette:
-    ld b,8
-palette_loop:
-    call vwait
-    ld a,[hl+]
-    ldh [c],a
-    dec b
-    jr nz,palette_loop
-    ret
-hit_none:
-    ld a,$ff
-    ret
 piece5:
-walk_art2:
-    db $07,$00,$08,$07,$10,$0f,$21,$1e,$23,$1c,$27,$18,$27,$18,$27,$18
-    db $27,$18,$67,$18,$9b,$64,$bc,$43,$ff,$00,$ff,$00,$ff,$00,$ff,$00
-    db $e0,$00,$10,$e0,$08,$f0,$fc,$00,$fc,$00,$fc,$00,$dc,$20,$ac,$70
-    db $dc,$20,$fc,$00,$fc,$00,$fc,$00,$14,$e8,$fc,$00,$fc,$00,$fc,$00
-upload:
-    call vwait
-    ld a,[de]
-    ld [hl+],a
-    inc de
-    dec bc
-    ld a,b
-    or c
-    jr nz,upload
-    ret
-reset_pose:
-    ld a,$1a
-    ld [face_tile],a
-    ld a,8
-    ld [face_attr],a
-    xor a
-    ld [anim_tick],a
-    ret
-
 piece6:
 ; Render/cache only. Bank1 8400..84df is otherwise unused room tile data,
 ; never interpreted as code or selected entry records.
@@ -925,15 +966,16 @@ clear_title_loop:
     ld [hl+],a
     dec b
     jr nz,clear_title_loop
+    ld hl,name_len
     xor a
-    ld [name_len],a
-    ld [name_offset],a
-    ld a,60
-    ld [marquee_tick],a
+    ld [hl+],a
+    ld [hl+],a
+    ld [hl],60
     ret
 capture_name:
     call strip_title
     call name_address
+cache_literal:
     ld a,1
     ldh [$4f],a
     ld de,$8400
@@ -1011,29 +1053,27 @@ marquee_wait:
     ld [marquee_tick],a
     call marquee_render
     jp dirty_title
-; Synchronize LCD disable to VBlank, never visible phase. Full maps and
-; attribute/OAM resets take place hidden, followed by one complete frame.
+; Synchronize uniform tan palette mask to VBlank. Full maps and
+; attribute/OAM resets happen while masked; LCD stays enabled.
 hide_lcd:
     call oam_wait
-    ldh a,[$40]
-    and $7f
-    ldh [$40],a
+    ld a,$80
+    ldh [$68],a
+    ld c,$69
+    ld b,8
+    call tan_palette
+    ld a,$80
+    ldh [$6a],a
+    ld c,$6b
+    ld b,4
+tan_palette:
+    ld a,$5a
+    ldh [c],a
+    ld a,$5b
+    ldh [c],a
+    dec b
+    jr nz,tan_palette
     ret
-show_lcd:
-    ldh a,[$40]
-    or $80
-    ldh [$40],a
-    ret
-settled_frame:
-    call marquee_step
-    ld hl,arrow_phase
-    inc [hl]
-    ld a,[hl]
-    and 15
-    jr nz,settled_next
-    call draw_arrows
-settled_next:
-    jp world_loop
 name_len:
     db 0
 name_offset:
@@ -1050,9 +1090,6 @@ room_off:
     push bc
     push de
     push hl
-    ldh a,[$4f]
-    inc a
-    jr z,room_off_done
     call hide_lcd
     ldh a,[$40]
     and $f9
@@ -1108,6 +1145,12 @@ diag_store:
     ret c
     dec b
     ret
+pose_vertical:
+    ld d,$24
+    bit 6,a
+    jp nz,pose_set
+    ld d,$1a
+    jp pose_set
 piece7:
 edge_neighbors:
     call load_page_start
@@ -1148,6 +1191,31 @@ choose_step:
     jp z,diag_left
     add 106
     jp diag_store
+diag_left:
+    sub 106
+    jp diag_store
+hit_miss:
+    ld hl,hit_index
+    inc [hl]
+    jp hit_next
 arrow_art:
-    db $00,$00,$00,$00,$20,$00,$10,$00,$08,$00,$10,$00,$20,$00,$00,$00
-    db $00,$00,$00,$00,$10,$00,$08,$00,$04,$00,$08,$00,$10,$00,$00,$00
+    db $00,$00,$70,$70,$38,$38,$1c,$1c,$0e,$0e,$1c,$1c,$38,$38,$70,$70
+    db $00,$00,$38,$38,$1c,$1c,$0e,$0e,$07,$07,$0e,$0e,$1c,$1c,$38,$38
+    db $ff,$ff,$ff,$ff,$ff,$ef,$ff,$df,$ff,$81,$ff,$81,$ff,$ef,$ff,$ff
+
+piece8:
+piece9:
+piece10:
+show_lcd:
+    call oam_wait
+    ld a,$80
+    ldh [$68],a
+    ld c,$69
+    ld hl,$1fa4
+    call load_palette
+    ld hl,palettes
+    call load_palette
+    ld a,$80
+    ldh [$6a],a
+    ld c,$6b
+    jp load_palette

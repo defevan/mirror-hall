@@ -59,6 +59,10 @@ for name,arr in [('walk-art1',extra[:16]),('walk-art2',extra[16:])]:
 arrows=[]
 for xshift in (0,1):
     a=Image.new('L',(8,8),0);d=ImageDraw.Draw(a)
-    d.line([(2+xshift,2),(4+xshift,4),(2+xshift,6)],fill=1)
+    d.polygon([(1+xshift,1),(3+xshift,1),(6+xshift,4),(3+xshift,7),(1+xshift,7),(4+xshift,4)],fill=3)
     arrows.append(tile(a,0,0))
+# Warm inward return motif: unmistakable amber inset and dark leftward arrow.
+back=Image.new('L',(8,8),3);d=ImageDraw.Draw(back)
+d.line((1,4,6,4),fill=1,width=2);d.line((1,4,3,2),fill=1);d.line((1,4,3,6),fill=1)
+arrows.append(tile(back,0,0))
 (R/'src'/'arrow-art.asm').write_text('arrow_art:\n'+''.join('    db '+','.join('$%02x'%v for v in t)+'\n' for t in arrows))

@@ -1,6 +1,6 @@
 """Extra tests: actual OAM transparency/overlap pixels and high-index loader."""
 from pathlib import Path
-p=Path(__file__).with_name('check_v9.py');scope={'__file__':str(p.resolve())}
+p=Path(__file__).with_name('check_v10.py');scope={'__file__':str(p.resolve())}
 exec(compile(p.read_text().split("one={'Cave Noire.gb'")[0],str(p),'exec'),scope)
 capture=scope['capture'];check=scope['check_world'];identity=scope['identity'];stock=scope['stock']
 A=scope['A'];UP=scope['UP'];DOWN=scope['DOWN'];LEFT=scope['LEFT'];RIGHT=scope['RIGHT'];R=scope['R']
@@ -42,7 +42,7 @@ for j,raw in enumerate(([UP]*16+[RIGHT]*5,[UP]*16+[LEFT]*7,[UP]*30+[LEFT]*7,[UP]
   expected=tuple(((v15>>s)&31)*255//31 for s in (0,5,10))
   assert with_cursor.getpixel(xy)==expected,(xy,'cursor not above actor')
  if both:
-  with_cursor.resize((640,576),scope['Image'].Resampling.NEAREST).save(R/'private/preview/v9-actual-overlap-4x.png')
+  with_cursor.resize((640,576),scope['Image'].Resampling.NEAREST).save(R/'private/preview/v10-actual-overlap-4x.png')
  print('PASS',len(cursor),'cursor opaque pixels only;',len(both),'intersect visible actor pixels, verified priority')
 assert intersection_count>0,'no actual overlapping pixel in fixture'
 print('PASS transparent background pixel equality and actual OAM cursor/actor overlap',intersection_count,'pixels')
@@ -65,4 +65,31 @@ assert len(ar.lcd_events)==6,ar.lcd_events
 first=[x['map'][8*32+19] for x in ar.hist[:34]]
 swaps=[i for i in range(1,len(first)) if first[i]!=first[i-1]]
 assert swaps==[16,32],swaps
-print('PASS subtle arrow phases every 16 frames, absent at blocked edges; LCD hide/show balanced and complete:',ar.lcd_events)
+print('PASS thick muted arrow phases every 16 frames, absent at blocked edges; tan mask/reveal balanced and complete:',ar.lcd_events,'tan frames',ar.tanframes)
+assert ar.tanframes>0
+
+# Original parent index restored across a real high-index root folder entry.
+folder_tree={f'DEMO{i:04d}.GBC':b'' for i in range(275)}
+pairs=list(folder_tree.items());pairs[272]=('Archive',{'Inside.gb':bytes(32768)});folder_tree=dict(pairs)
+x=check(capture(folder_tree,[RIGHT]*51+[0,A,0]+[DOWN]*3+[0,A,0],initial_index=252),'high-index folder / child Back / precise parent emergence')
+assert any(h['depth']==1 and h['near']==254 for h in x.hist)
+assert x.hist[-1]['depth']==0 and x.hist[-1]['selected']==272 and x.hist[-1]['base']==264
+assert (x.hist[-1]['x'],x.hist[-1]['y'])==(28,114),x.hist[-1]
+assert [c[0] for c in x.calls]==[272],x.calls
+print('PASS actual original parent id 272 restored, spawn beside correct portal in high-index segment, no synthetic stock entry')
+# Capture an actual fully masked frame (not a mockup). LCD enabled throughout,
+# both BG palettes and all visible OBJ colors are exactly the floor color.
+Capture=scope['Capture'];original=Capture.frame_done;saved=[]
+def proof_frame(self):
+ old=self.tanframes;original(self)
+ if self.tanframes>old and not saved:
+  im=self.picture()
+  colors=set(im.getdata())
+  assert colors=={(26*255//31,26*255//31,22*255//31)},colors
+  assert self.mem[0xff40]&0x80
+  im.resize((640,576),scope['Image'].Resampling.NEAREST).save(R/'private/preview/v10-actual-tan-frame-4x.png')
+  saved.append(colors)
+Capture.frame_done=proof_frame
+m=check(capture({'Room':{'Game.gb':b''}},[UP]*20+[0,A,0]+[DOWN]*3+[0,A,0]),'actual masked child and return frames')
+assert saved and m.tanframes
+print('PASS actual rendered tan frame, LCD never disabled, exact uniform floor color',saved,'fully masked frame count',m.tanframes)

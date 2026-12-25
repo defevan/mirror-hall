@@ -3,7 +3,7 @@
 A native pixel-art portal-world ROM browser for the EverDrive-GB X7,
 inspired by walking through game worlds rather than navigating a list.
 This is a source-only local patch, not a replacement firmware or an
-official Krikzz product. **Current candidate: V9 (V7 and V8 preserved in Git history).**
+official Krikzz product. **Current candidate: V10 (prior versions preserved in Git history).**
 
 Target: genuine EverDrive-GB X7 Model 17 Rev.E, OS 1.06, FPGA 07, on
 Game Boy Color. It replaces the browser presentation and direction
@@ -12,20 +12,24 @@ game loader, saves, RTC, in-game menu, and other overlays. Exact stock
 input and bounds are enforced. No proprietary OS or ROM binaries are
 included.
 
-## V9 refinements
+## V10 refinements
 
-- **Normalized diagonals:** axial speed remains 2px per frame; fractional
-  carry alternates 1px/2px diagonal components for near-constant Euclidean
-  speed, with precise reversal and safe boundary clamps.
-- **Transparent focus cursor:** four native 8×16 hardware objects overlay
-  the existing room instead of replacing floor cells. CGB OAM ordering
-  keeps cursor ink above overlapping actor pixels and leaves the
-  underlying portal/floor intact.
-- **Quieter arrows:** one-pixel chevrons bounce by 1px every 16 frames,
-  only where a neighboring map segment exists.
+- **Tan transitions:** keep LCD enabled and apply a uniform floor-tan
+  palette mask in early VBlank before rebuilding or clearing a room.
+  Restore the proper palette in early VBlank after the completed draw;
+  a short tan screen is intentional instead of the LCD-off white flash.
+- **Return portals:** child rooms spawn the traveler beside a distinct
+  amber Back portal at the bottom center. Approach it and press A to
+  return through the original B dispatcher; B remains compatible.
+  Returning places the traveler beside the original parent portal and
+  restores the selected directory index. Root rooms have no Back portal.
+- **Muted thick chevrons:** tan/olive 1px bounce every 16 frames, only
+  where an adjacent map segment exists.
 
-V8's compact title strip, long-name marquee, six directional walk poses
-and VBlank-hidden room/dialog transitions remain intact.
+Child and empty rooms on every adjoining segment retain the Back portal
+without changing stock item counts or metadata. V9 normalized movement,
+transparent focus cursor, directional animation and compact title marquee
+remain intact. Physical IPS behavior still needs testing.
 
 ## Controls
 
@@ -44,7 +48,7 @@ and VBlank-hidden room/dialog transitions remain intact.
 
 ## Build locally
 
-Python 3.13 and Pillow 12.3.0 were used for V9. Set up a local virtual
+Python 3.13 and Pillow 12.3.0 were used for V10. Set up a local virtual
 environment and install the pinned dependency:
 
 ```sh
@@ -85,18 +89,18 @@ not download stock OS files.
 ```sh
 python src/make_art.py
 python patch.py
-python tests/check_v9.py
-python tests/extra_v9.py
+python tests/check_v10.py
+python tests/extra_v10.py
 ```
 
 The art generator regenerates the tile source from the included licensed
 sprite strip and original procedural floor/mirror art. Matching
-bytes are embedded in the V9 browser assembly. The patcher writes only
+bytes are embedded in the V10 browser assembly. The patcher writes only
 the local ignored file `private/test-card/GBCSYS/GBCOS.BIN`; expected
-V9 SHA-256:
+V10 SHA-256:
 
 ```text
-a06f53c76a72f5e58c2c96405a26cd4d324261923d03f1703044912eff885aff
+2c909cee4cc164532cf3acbbea762f2f0d24b045ac2b33e84dcb1b5279627573
 ```
 
 Keep the entire `private/` directory off Git. The build never requires
@@ -117,23 +121,28 @@ simulation tests are not a guarantee of every hardware/save/RTC behavior.
 
 ## Verification and scope
 
-V9 uses the same audited browser direction/presentation ranges and
-palette data as V8; no new original code regions are overwritten. Exact
-stock SHA and byte-range guards reject incompatible input. Core and
-extra timing tests check 2,264 asserted simulated frame samples:
-centered layouts, nested/empty rooms, edge crossings, long-name marquee
-and reset, exact stock loader handoff (including index 272), A/B swap,
-six directional poses, normalized diagonal motion and reversal, native
-transparent cursor/background pixel equality and real actor overlap,
-quiet arrow phases, VBlank-only LCD hides and full hidden redraws.
-Stable-proximity movement takes one simulated frame; occasional focus
-changes can take two frames due to safe OAM scheduling. No full-room
-redraw occurs for normal movement or focus changes.
+Exact stock SHA and byte-range guards reject incompatible input. V10
+reclaims obsolete stock browser presentation/page-count computations
+at A4B1–A676, A67F–A6F7 and A871–A88E. The original action dispatcher,
+directory/index computations, stock count branch, stack epilogue,
+actual loader/save/RTC/in-game routines remain unchanged; no firmware
+or validation modifications. The virtual Back portal uses stock B
+dispatch respecting button inversion, never a synthetic file entry.
 
-The exact V9 binary hash and a mutated input rejection are verified.
-V7 and V8 were tested on the owner's physical hardware; V9 awaits its
-physical test. No hardware was accessed during repository preparation.
-Reports and preview images are local, not part of the source release.
+Core and extra suites verify 2,467 primary and 459 extra frame samples:
+all layouts 1–12, empty/nested/multi-segment rooms, actual selected
+index 272 parent restoration and stock launch metadata/stack, logical
+A/B inversion and fallback, six poses, normalized diagonal motion,
+marquee, OAM cursor priority, arrow phases and edge transitions. Every
+palette mask/reveal write occurs in VBlank; no LCD disable observed.
+Actual destination map completes before reveal; uniform tan frames
+are verified. No dropped VRAM/OAM timing or SD writes; unchanged
+proximity movement causes no room redraw or SD reads.
+
+The exact V10 binary hash and mutated input rejection are verified.
+Earlier V7–V9 versions were tested by the owner; V10 awaits its physical
+test. No hardware was accessed during repository preparation. Reports
+and preview images are local, not part of the source release.
 
 ## License and attribution
 

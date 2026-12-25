@@ -16,19 +16,22 @@ OFFSET=lambda address:0x8000+address-0xa000
 def build(stock):
     if len(stock)!=81920 or hashlib.sha256(stock).hexdigest()!=STOCK:raise ValueError('Not exact Krikzz GB X-series OS v1.06; aborting.')
     source=(ROOT/'src'/'browser.asm').read_text()
-    a,rest=source.split('piece2:');b,rest=rest.split('piece3:');c,rest=rest.split('piece4:');d,rest=rest.split('piece5:');e,rest=rest.split('piece6:');f,g=rest.split('piece7:')
+    a,rest=source.split('piece2:');b,rest=rest.split('piece3:');c,rest=rest.split('piece4:');d,rest=rest.split('piece5:');e,rest=rest.split('piece6:');f,rest=rest.split('piece7:');g,rest=rest.split('piece8:');h,rest=rest.split('piece9:');i,j=rest.split('piece10:')
     import re
     labels={n:ORIGIN for n in re.findall(r'^(\w+):',source,re.M)}
     for _ in range(4):
         code1,one=assemble(a,0xa6f8,labels);labels.update(one)
         code2,two=assemble(b,ORIGIN,labels);labels.update(two)
         code3,three=assemble(c,0xa08a,labels);labels.update(three)
-        code4,four=assemble(d,0xa503,labels);labels.update(four)
-        code5,five=assemble(e,0xa616,labels);labels.update(five)
+        code4,four=assemble(d,0xa4b4,labels);labels.update(four)
+        code5,five=assemble(e,0xa677,labels);labels.update(five)
         code6,six=assemble(f,0xa894,labels);labels.update(six)
         code7,seven=assemble(g,0xa682,labels);labels.update(seven)
-    print('layout bytes',len(code1),'/377,',len(code2),'/675,',len(code3),'/525,',len(code4),'/272,',len(code5),'/97,',len(code6),'/294,',len(code7),'/88')
-    if len(code1)>377 or len(code2)>LIMIT-ORIGIN or len(code3)>0xa297-0xa08a or len(code4)>0xa613-0xa503 or len(code5)>0xa677-0xa616 or len(code6)>0xa9ba-0xa894 or len(code7)>0xa6da-0xa682:raise ValueError('Overlay scratch too small')
+        code8,eight=assemble(h,0xa677,labels);labels.update(eight)
+        code9,nine=assemble(i,0xa677,labels);labels.update(nine)
+        code10,ten=assemble(j,0xa871,labels);labels.update(ten)
+    print('layout bytes',len(code1),'/377,',len(code2),'/675,',len(code3),'/525,',len(code4),'/451,',len(code5),'/0,',len(code6),'/294,',len(code7),'/118,',len(code8),'/0,',len(code9),'/0,',len(code10),'/30')
+    if len(code1)>377 or len(code2)>LIMIT-ORIGIN or len(code3)>0xa297-0xa08a or len(code4)>0xa677-0xa4b4 or len(code5)>0 or len(code6)>0xa9ba-0xa894 or len(code7)>0xa6f8-0xa682 or len(code8)>0 or len(code9)>0 or len(code10)>0xa88f-0xa871:raise ValueError('Overlay scratch too small')
     if labels['glyphs']+272 != ORIGIN+len(code2):raise ValueError('Art size/bounds mismatch')
     if stock[OFFSET(ORIGIN):OFFSET(LIMIT)]!=bytes([255])*(LIMIT-ORIGIN):raise ValueError('Browser scratch not blank')
     region=[];d=bytearray(stock)
@@ -41,19 +44,20 @@ def build(stock):
     write(0xa6f8,old,code1.ljust(len(old),b'\x00'),'selection-centric browser drawing loop')
     old3=stock[OFFSET(0xa08a):OFFSET(0xa297)]
     write(0xa08a,old3,code3.ljust(len(old3),b'\x00'),'audited replacement of stock key wait and directional navigation; preserve A/B/Select/Start dispatch at A297 onward')
-    for address,label in ((0xa6f0,'empty_flush'),(0xa88a,'flush')):
-        write(address,bytes.fromhex('cd1db8'),bytes([0xcd])+labels[label].to_bytes(2,'little'),'dirty title / room-only browser flush')
-    # Old header/footer-only presentation is redundant. Preserve both entry
-    # points as unconditional jumps to the stock entry-count branch A677.
-    for start,end,data in ((0xa500,0xa613,code4),(0xa613,0xa677,code5)):
-        old=stock[OFFSET(start):OFFSET(end)]
-        write(start,old,(bytes.fromhex('c377a6')+data).ljust(len(old),b'\x00'),'obsolete page header/footer drawing replaced by jump and licensed actor art')
+
+    # A4B1 onward computed unused page count and drew only old title/header/
+    # footer. Entry page-start/end stack values already exist before A4B1.
+    # Skip entire obsolete presentation to original entry-count test A677.
+    old4=stock[OFFSET(0xa4b1):OFFSET(0xa677)]
+    write(0xa4b1,old4,(bytes.fromhex('c377a6')+code4).ljust(len(old4),b'\x00'),'obsolete page count and header/footer-only presentation replaced by room visuals')
     # The former empty message is replaced by the same native room; keep the
     # original empty flush setup at A6DA. Former A894..A9B9 page strings and
     # 60-character multiline title routine are now replaced by our cached
     # one-row marquee. Their only references were in replaced presentation.
-    old7=stock[OFFSET(0xa67f):OFFSET(0xa6da)]
-    write(0xa67f,old7,(bytes.fromhex('c3daa6')+code7).ljust(len(old7),b'\x00'),'obsolete empty-room presentation bypass and visual helpers')
+    old7=stock[OFFSET(0xa67f):OFFSET(0xa6f8)]
+    write(0xa67f,old7,(bytes([0xc3])+labels['empty_entry'].to_bytes(2,'little')+code7).ljust(len(old7),b'\x00'),'obsolete empty-room presentation and flush wrapper now local')
+    old10=stock[OFFSET(0xa871):OFFSET(0xa88f)]
+    write(0xa871,old10,code10.ljust(len(old10),b'\x00'),'obsolete stock presentation flush wrapper, replaced with local exact return')
     old6=stock[OFFSET(0xa894):OFFSET(0xa9ba)]
     write(0xa894,old6,code6.ljust(len(old6),b'\x00'),'old page strings and multiline title presentation replaced by one-line title/transition helpers')
     write(ORIGIN,bytes([255])*len(code2),code2,'render-only helpers, art, metadata scratch in blank browser overlay')
@@ -64,7 +68,7 @@ def build(stock):
     expected=bytes.fromhex('0000e413ef3dffff')
     if d[palette_offset:palette_offset+8]!=expected:raise ValueError('Palette baseline mismatch')
     def rgb(r,g,b): return (r|(g<<5)|(b<<10)).to_bytes(2,'little')
-    palette=b''.join((rgb(30,29,25),rgb(4,7,8),rgb(5,11,12),rgb(31,31,27)))
+    palette=b''.join((rgb(26,26,22),rgb(4,7,8),rgb(5,11,12),rgb(31,31,27)))
     d[palette_offset:palette_offset+8]=palette
     region.append((palette_offset,palette_offset+8,'verified CGB palette data'))
     diff=[i for i,(a,b) in enumerate(zip(stock,d)) if a!=b]

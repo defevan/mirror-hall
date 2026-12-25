@@ -1,4 +1,4 @@
-"""Actual v9 stock-browser/raw-JOYP timing simulator; synthetic FAT32 only."""
+"""Actual v10 stock-browser/raw-JOYP timing simulator; synthetic FAT32 only."""
 from pathlib import Path
 import sys,hashlib,json
 from PIL import Image, ImageDraw, ImageFont
@@ -11,38 +11,51 @@ stock=(R/'private/original/GBCOS.BIN').read_bytes()
 rom,lab,regions,diff=build(stock)
 assert rom==(R/'private/test-card/GBCSYS/GBCOS.BIN').read_bytes()
 assert len(rom)==81920 and lab['glyphs']+272<=0xbc00
-assert 0xa503<=lab['walk_art1'] and lab['walk_art1']+256<=0xa613 and lab['walk_art2']==0xa616
+assert 0xa4b4<=lab['walk_art1'] and lab['walk_art2']==lab['walk_art1']+256 and lab['walk_art2']+64<=0xa677
 assert stock[:0x1fa4]==rom[:0x1fa4] and stock[0x1fac:0x8000]==rom[0x1fac:0x8000] and stock[0xa000:]==rom[0xa000:]
 # Action dispatch, directory/scanning/page-index computation, stock entry count,
 # save/loader/in-game regions never change.
-for a,b in ((0xa000,0xa08a),(0xa297,0xa500),(0xa677,0xa67f),(0xa6da,0xa6f0),(0xa9ba,0xb95d)):
+for a,b in ((0xa000,0xa08a),(0xa297,0xa4b1),(0xa677,0xa67f),(0xa88f,0xa894),(0xa9ba,0xb95d)):
  assert stock[OFFSET(a):OFFSET(b)]==rom[OFFSET(a):OFFSET(b)],(hex(a),hex(b))
-assert rom[OFFSET(0xa500):OFFSET(0xa503)]==rom[OFFSET(0xa613):OFFSET(0xa616)]==bytes.fromhex('c377a6')
-assert hashlib.sha256(rom).hexdigest()=='a06f53c76a72f5e58c2c96405a26cd4d324261923d03f1703044912eff885aff'
+assert rom[OFFSET(0xa4b1):OFFSET(0xa4b4)]==bytes.fromhex('c377a6')
+assert hashlib.sha256(rom).hexdigest()=='2c909cee4cc164532cf3acbbea762f2f0d24b045ac2b33e84dcb1b5279627573'
 try:build(stock[:-1]+bytes([stock[-1]^1]))
 except ValueError:pass
 else:raise AssertionError('different stock accepted')
-print('PASS exact stock hash, fail closed, original stock actions/directory/loader regions byte-identical; exact V9 output hash')
+print('PASS exact stock hash, fail closed, original stock actions/directory/loader regions byte-identical; exact V10 output hash')
 class Done(Exception):pass
 class Capture(Console):
  def __init__(self,r,tree,raw,keys=(),initial_index=None,swap=False):
-  super().__init__(r,Card(tree),keys,True);self.raw=list(raw);self.trace=[0]*6;self.hist=[];self.lcd_events=[];self.hiddenmap=0;self.nr=0;self.loader=[];self.calls=[];self.dialogs=[];self.initial_index=initial_index;self.swap=swap;self.injected=False;self.stock=r==stock
+  super().__init__(r,Card(tree),keys,True);self.raw=list(raw);self.trace=[0]*6;self.hist=[];self.lcd_events=[];self.phase=None;self.mask_count=0;self.maskedmap=0;self.tanframes=0;self.nr=0;self.loader=[];self.calls=[];self.dialogs=[];self.initial_index=initial_index;self.swap=swap;self.injected=False;self.stock=r==stock
  def write(self,a,v):
+  if a==0xff40 and self.mem[a]&0x80:assert v&0x80,('LCD disabled',self.at)
   if 0x9800<=a<0xa000:
    self.trace[self.vbk]+=1
-   if not self.mem[0xff40]&0x80:self.hiddenmap+=1
+   if self.phase=='masked':
+    assert bytes(self.pal[0][:16])==b'\x5a\x5b'*8 and bytes(self.pal[1][:8])==b'\x5a\x5b'*4,('partially revealed render',self.at)
+    self.maskedmap+=1
   if 0x8000<=a<0x8400:self.trace[2]+=1
   if 0x8400<=a<0x84e0:self.trace[5]+=1
-  if a==0xff40 and ((self.mem[a]^v)&0x80):
-   if self.mem[a]&0x80:
-    assert self.ly>=144 and self.mode==1,('LCD disabled outside VBlank',self.ly,self.mode,self.at)
-    self.lcd_events.append(('hide',self.ly,self.mode,self.hiddenmap));self.hiddenmap=0
-   else:
-    # Visible only after the complete room or cleared stock map is installed.
-    self.lcd_events.append(('show',self.ly,self.mode,self.hiddenmap))
   if 0xfe00<=a<0xfea0:self.trace[3]+=1
-  if a in (0xff69,0xff6b):self.trace[4]+=1
-  return super().write(a,v)
+  if a in (0xff69,0xff6b):
+   self.trace[4]+=1
+   if self.phase in ('mask','reveal'):
+    assert self.mode==1 and self.ly>=144,('transition palette write outside VBlank',self.phase,self.ly,self.mode,self.at)
+    self.mask_count+=1
+  result=super().write(a,v)
+  if self.phase=='mask' and self.mask_count==24:
+   assert bytes(self.pal[0][:16])==b'\x5a\x5b'*8 and bytes(self.pal[1][:8])==b'\x5a\x5b'*4
+   self.phase='masked';self.maskedmap=0
+  elif self.phase=='reveal' and self.mask_count==24:
+   assert bytes(self.pal[0][:8])==rom[0x1fa4:0x1fac]
+   self.lcd_events.append(('reveal',self.maskedmap));self.phase=None
+  return result
+ def frame_done(self):
+  # Each rendered scanline uses saved palette values. A completed fully
+  # masked frame is physically floor-tan, without changing LCD enable.
+  super().frame_done()
+  if self.phase=='masked' and all(line and line[-1][:16]==b'\x5a\x5b'*8 for line in self.last):
+   self.tanframes+=1
  def state(self):
   return dict(x=self.mem[lab['px']],y=self.mem[lab['py']],near=self.mem[lab['near_slot']],selected=self.word(0xbc84),depth=self.word(0xbc86),count=self.word(0xbc8c),base=self.word(lab['page_start']),visible=self.mem[lab['visible']],trace=tuple(self.trace),reads=len(self.reads)-self.nr,title=self.text()[17:18],name_len=self.mem[lab['name_len']],offset=self.mem[lab['name_offset']],tick=self.mem[lab['marquee_tick']],cache=bytes(self.vram[1][0x400:0x400+self.mem[lab['name_len']]]),clock=self.passed*114+self.beat,map=bytes(self.vram[0][0x1800:0x1c00]),attrs=bytes(self.vram[1][0x1800:0x1c00]),oam=bytes(self.mem[0xfe00:0xfe18]),lcdc=self.mem[0xff40])
  def text(self):
@@ -51,6 +64,12 @@ class Capture(Console):
    self.dialogs.append((t,bytes(self.vram[1][0x1800:0x1c00]),bytes(self.mem[0xfe00:0xfe18]),self.mem[0xff40]))
   return t
  def step(self,pc):
+  if not self.stock and pc==lab['hide_lcd']:
+   assert self.phase is None
+   self.phase='mask';self.mask_count=0;self.lcd_events.append(('mask',0))
+  if not self.stock and pc==lab['show_lcd']:
+   assert self.phase=='masked' and self.maskedmap>=480,('incomplete masked room',self.phase,self.maskedmap)
+   self.phase='reveal';self.mask_count=0
   # Fixture only: place stock browser at a known existing entry, before its
   # original page-index calculation executes. Never modify program instructions.
   if pc==0xa470 and self.initial_index is not None and not self.injected:
@@ -110,17 +129,18 @@ def capture(tree,raw=(),keys=(),r=rom,initial_index=None,swap=False):
  assert not c.writes,('SD writes',c.writes)
  return c
 GRID=[y*32+x for y in range(17) for x in range(20)]
-def positions(n):
+def positions(n,depth=0):
  if not n:return []
  cols=2 if n==4 else 3 if n<=9 else 4
- rows=(n+cols-1)//cols;top=9-2*rows
+ rows=(n+cols-1)//cols;top=9-2*rows-(2 if depth else 0)
  return [((22-5*min(cols,n-(i//cols)*cols))//2+5*(i%cols),top+4*(i//cols)) for i in range(n)]
 def corners(pos):
  x,y=pos;o=32*y+x
  return [o-33,o-29,o+95,o+99]
 def expect_near(h):
- for i,(x,y) in enumerate(positions(h['visible'])):
+ for i,(x,y) in enumerate(positions(h['visible'],h['depth'])):
   if abs(h['x']-(x*8+4))<=14 and abs(h['y']-(y*8+10))<=14:return i
+ if h['depth'] and abs(h['x']-68)<=14 and abs(h['y']-114)<=14:return 254
  return 255
 def same_room(a,b):return (a['depth'],a['count'],a['base'])==(b['depth'],b['count'],b['base'])
 def check_world(c,desc):
@@ -129,26 +149,32 @@ def check_world(c,desc):
   assert 0<=h['x']<=144 and 0<=h['y']<=120
   assert h['lcdc']&6==6
   assert h['oam'][16]==h['oam'][20]==h['y']+16 and h['oam'][17]==h['x']+8 and h['oam'][21]==h['x']+16
-  pos=positions(h['visible'])
-  assert (h['map'][8*32] in (0x34,0x35))==bool(h['base']>0),(desc,'left marker',h['base'])
-  assert (h['map'][8*32+19] in (0x34,0x35))==bool(h['base']+h['visible']<h['count']),(desc,'right marker',h['base'],h['count'])
-  assert h['attrs'][8*32]&0x20== (0x20 if h['base']>0 else 0),('left arrow mirror')
+  pos=positions(h['visible'],h['depth'])
+  assert (h['map'][8*32] in (0x34,0x35))==bool(h['visible'] and h['base']>0),(desc,'left marker',h['base'])
+  assert (h['map'][8*32+19] in (0x34,0x35))==bool(h['visible'] and h['base']+h['visible']<h['count']),(desc,'right marker',h['base'],h['count'])
+  assert h['attrs'][8*32]&0x20== (0x20 if h['visible'] and h['base']>0 else 0),('left arrow mirror')
   assert h['map'][17*32:17*32+20] == bytes((v|0x80) for v in h['map'][17*32:17*32+20]),'footer needs dark font attribute'
 
   assert all(h['attrs'][k]&8 for k in GRID),'room bank attr missing'
-  assert sum(h['map'][k]==0x10 for k in GRID)==len(pos),(desc,'wrong visible portal count')
+  assert sum(h['map'][k]==0x10 for k in GRID)==len(pos)+bool(h['depth']),(desc,'wrong visible portal count')
   for x,y in pos:
    k=32*y+x;assert h['map'][k:k+3]==bytes([0x10,0x11,0x12]);assert h['map'][k+32]==0x13 and h['map'][k+33] in (0x14,0x19) and h['map'][k+34]==0x15
    assert h['map'][k+64:k+67]==bytes([0x16,0x17,0x18])
+  if h['depth']:
+   k=13*32+8
+   assert h['map'][k:k+3]==bytes([0x10,0x11,0x12])
+   assert h['map'][k+33]==0x36 and h['map'][k+64:k+67]==bytes([0x16,0x17,0x18]),'return mirror missing'
+   assert all(abs(y-13)>=4 or abs(x-8)>=4 for x,y in pos),'return mirror overlap'
+  else:assert 0x36 not in [h['map'][k] for k in GRID],'root should have no Back mirror'
   if h['near']==255:
    assert not any(h['title']) and h['name_len']==0,(desc,'distant title visible',h['title'])
    assert all(h['oam'][i]==0 for i in (0,4,8,12)),(desc,'distant ghost bracket OAM')
   else:
    assert h['near']==expect_near(h),(desc,'wrong proximity',h['x'],h['y'],h['near'],expect_near(h))
-   assert h['selected']==h['base']+h['near'],(desc,'wrong selected stock id')
+   if h['near']!=254:assert h['selected']==h['base']+h['near'],(desc,'wrong selected stock id')
    # Four real 8x16 corner OBJs with transparent lower tile, earlier OAM
    # than avatar at slots 4–5. Square corner locations are exactly unchanged.
-   x,y=pos[h['near']];xl=x*8;xr=xl+32;yt=y*8+8;yb=yt+24
+   x,y=(8,13) if h['near']==254 else pos[h['near']];xl=x*8;xr=xl+32;yt=y*8+8;yb=yt+24
    assert h['oam'][:16]==bytes([yt,xl,0x1e,8,yt,xr,0x1e,0x28,yb,xr,0x1e,0x68,yb,xl,0x1e,0x48]),(desc,'wrong transparent bracket sprites',h['oam'])
    wanted=''.join(chr(v) if 32<=v<127 else ' ' for v in h['cache'][h['offset']:h['offset']+20]).strip()
    assert h['title']==[wanted],(desc,'cached marquee render mismatch',h['title'],wanted)
@@ -177,7 +203,8 @@ def check_world(c,desc):
  # complete hidden map flush rather than exposing old bank-mismatched tiles.
  assert len(c.lcd_events)%2==0,(desc,'unbalanced LCD hide/show',c.lcd_events)
  for left,right in zip(c.lcd_events[::2],c.lcd_events[1::2]):
-  assert left[0]=='hide' and right[0]=='show' and right[3]>=480,(desc,'incomplete hidden map',left,right)
+  assert left[0]=='mask' and right[0]=='reveal' and right[1]>=480,(desc,'incomplete masked map',left,right)
+ assert c.phase is None
  for t,attr,oam,lcdc in c.dialogs:
   assert not lcdc&2 and not any(oam[i] for i in (0,4,8,12,16,20)) and not any(attr[k]&8 for k in GRID),(desc,'ghost graphics in stock dialog')
  print('PASS',desc,len(c.hist),'frame samples,',still,'unchanged focus frames,',changes,'proximity changes,',transitions,'world/room changes; max move frames',round(maxmove,2),'map writes',maxmap,'selection SD reads',maxreads)
@@ -204,6 +231,33 @@ e=check_world(capture({'Empty':{}},[UP]*20+[0,A,0]+[LEFT]*12+[A,0,B,0]),'empty r
 assert any(h['count']==0 for h in e.hist) and e.hist[-1]['depth']==0
 settings=check_world(capture(one,[0,SELECT,0],[B]),'stock settings menu and no ghost sprite')
 assert settings.dialogs
+# Back mirror is an actual synthetic portal, not extension of stock index.
+t=check_world(capture(nested,[UP]*20+[0,A,0]+[DOWN]*3+[0,A,0]),'enter child at return mirror, walk to Back + A, reappear beside exact parent')
+child=[h for h in t.hist if h['depth']==1]
+assert child[0]['x']==68 and child[0]['y']==98 and child[0]['near']==255
+assert child[0]['oam'][18]==0x24 and any(h['near']==254 and h['title']==['Back'] for h in child)
+assert t.hist[-1]['depth']==0 and (t.hist[-1]['x'],t.hist[-1]['y'])==(68,82)
+assert len(t.calls)==1,'synthetic Back must use stock B, never stock launch A'
+empty=check_world(capture({'Empty':{}},[UP]*20+[0,A,0]+[DOWN]*3+[0,A,0]),'empty child has return mirror and A returns')
+assert any(h['depth']==1 and h['count']==0 and h['near']==254 for h in empty.hist) and empty.hist[-1]['depth']==0
+for k in range(1,13):
+ child=check_world(capture({'Room':{f'Game{i:02d}.gb':b'' for i in range(k)}},[UP]*20+[0,A,0]),f'child centered {k} plus return mirror')
+ assert child.hist[-1]['depth']==1 and child.hist[-1]['visible']==k and child.hist[-1]['near']==255
+# Multi-segment child: cross to second display, walk back toward its Back portal,
+# enter it, emerge next to actual original parent portal rather than arbitrary index.
+child_tree={'Archive':{f'Game{i:02d}.gb':b'' for i in range(15)}}
+cross=check_world(capture(child_tree,[UP]*20+[0,A,0]+[RIGHT]*40+[RIGHT]*31+[DOWN]*3+[0,A,0]),'child multi-segment return mirror restores parent')
+assert any(h['depth']==1 and h['base']==12 for h in cross.hist)
+assert cross.hist[-1]['depth']==0 and (cross.hist[-1]['x'],cross.hist[-1]['y'])==(68,82)
+during=cross.hist
+assert all(h['map'][13*32+8+33]==0x36 for h in during if h['depth']==1)
+# Nested child -> grandchild -> child -> root. Original index restored each time.
+nested2={'Archive':{'Inside':{'Game.gb':b''}}}
+d=check_world(capture(nested2,[UP]*20+[0,A,0]+[UP]*20+[0,A,0]+[DOWN]*3+[0,A,0]+[DOWN]*36+[0,A,0]),'two nested return mirrors')
+assert any(h['depth']==2 for h in d.hist) and d.hist[-1]['depth']==0
+# Physical B acts as logical A with swap; synthetic Back converts only logical A.
+swback=check_world(capture(nested,[UP]*20+[0,B,0]+[DOWN]*3+[0,B,0],swap=True),'stock A/B inversion retained on return')
+assert swback.hist[-1]['depth']==0
 # Check centered layouts for all 12 possible sizes.
 for k in range(1,13):
  x=capture({f'DEMO{i:02d}.GB':b'' for i in range(k)},[0])
@@ -269,12 +323,12 @@ assert all(x['oam'][19]==0x28 for x in poses.hist[49:65])
 assert bytes(poses.vram[1][0xf0:0x200])==rom[OFFSET(lab['glyphs']):OFFSET(lab['glyphs'])+272]
 assert bytes(poses.vram[1][0x200:0x300])==rom[OFFSET(lab['walk_art1']):OFFSET(lab['walk_art1'])+256]
 assert bytes(poses.vram[1][0x300:0x340])==rom[OFFSET(lab['walk_art2']):OFFSET(lab['walk_art2'])+64]
-assert bytes(poses.vram[1][0x340:0x360])==rom[OFFSET(lab['arrow_art']):OFFSET(lab['arrow_art'])+32]
+assert bytes(poses.vram[1][0x340:0x370])==rom[OFFSET(lab['arrow_art']):OFFSET(lab['arrow_art'])+48]
 assert bytes(poses.vram[0][:0x1800])==bytes(b.vram[0][:0x1800])
 print('PASS native all six original poses, actual OAM flip, VRAM bank0 font unchanged')
 # Actual snapshots from simulation (not mockups) with integer scaling.
 dest=R/'private/preview'
 dest.mkdir(mode=0o700,parents=True,exist_ok=True)
-for name,t,raw in [('open',one,[]),('near',one,[UP]*20),('walk',tree,[RIGHT]*8),('centered-three',{f'Game {i}.gb':b'' for i in range(3)},[0]),('centered-four',{f'Game {i}.gb':b'' for i in range(4)},[0]),('edge-exit',tree,[0]*16),('long-title',longtree,[UP]*20+[0]*100)]:
- x=capture(t,raw);x.wait(20000);im=x.picture();im.save(dest/f'v9-{name}.png');im.resize((640,576),Image.Resampling.NEAREST).save(dest/f'v9-{name}-4x.png')
+for name,t,raw in [('open',one,[]),('near',one,[UP]*20),('walk',tree,[RIGHT]*8),('centered-three',{f'Game {i}.gb':b'' for i in range(3)},[0]),('centered-four',{f'Game {i}.gb':b'' for i in range(4)},[0]),('edge-exit',tree,[0]*16),('long-title',longtree,[UP]*20+[0]*100),('child-return',nested,[UP]*20+[0,A,0]+[DOWN]*3+[0]),('child-full',{'Room':{f'Game{i:02d}.gb':b'' for i in range(12)}},[UP]*20+[0,A,0])]:
+ x=capture(t,raw);x.wait(20000);im=x.picture();im.save(dest/f'v10-{name}.png');im.resize((640,576),Image.Resampling.NEAREST).save(dest/f'v10-{name}-4x.png')
 print('ALL PASS — native source execution and synthetic hardware timing; physical hardware still untested.')
