@@ -1,0 +1,934 @@
+; Free-roaming Mirror Hall, Game Boy Color only. Stock actions and loader retained.
+screen:
+    ld hl,sp+2
+    ld a,[hl+]
+    ld [page_start],a
+    ld a,[hl]
+    ld [page_start+1],a
+    ld hl,sp+0
+    ld a,[hl]
+    ld [page_end],a
+    ld hl,sp+4
+    ld a,l
+    ld [name_ptr],a
+    ld a,h
+    ld [name_ptr+1],a
+    ld a,[$bc8e]
+    or a
+    jr z,dirty_screen
+    call prepare_room
+    call set_layout
+    ld a,[page_start]
+    ld [item_idx],a
+    ld a,[page_start+1]
+    ld [item_idx+1],a
+    xor a
+    ld [slot],a
+build_room:
+    ld a,[item_idx]
+    ld hl,page_end
+    cp [hl]
+    jr z,selected
+    call get_entry
+    jp nz,$a88f
+    call name_address
+    ld de,228
+    add hl,de
+    ld c,$14
+    bit 4,[hl]
+    jr z,room_kind
+    ld c,$19
+room_kind:
+    ld a,[slot]
+    call cell_pos
+    ld h,d
+    ld l,e
+    ld a,$10
+    call three_tiles
+    ld de,18
+    add hl,de
+    ld a,$13
+    ld [hl+],a
+    ld a,c
+    ld [hl+],a
+    ld a,$15
+    ld [hl],a
+    add hl,de
+    ld a,$16
+    call three_tiles
+    ld hl,item_idx
+    inc [hl]
+    jr nz,next_slot
+    inc hl
+    inc [hl]
+next_slot:
+    ld hl,slot
+    inc [hl]
+    jr build_room
+three_tiles:
+    ld [hl+],a
+    inc a
+    ld [hl+],a
+    inc a
+    ld [hl],a
+    ret
+dirty_screen:
+selected:
+    call clear_title_buffer
+    ld a,[near_slot]
+    cp $ff
+    jr z,no_title
+    ld a,[$bc84]
+    ld [item_idx],a
+    ld a,[$bc85]
+    ld [item_idx+1],a
+    call get_entry
+    jp nz,$a88f
+    xor a
+    call attr
+    call strip_title
+    call name_address
+    push hl
+    call $a8b6
+    add sp,2
+no_title:
+    ld bc,$0200
+    jp $a871
+name_address:
+    ld a,[name_ptr]
+    ld l,a
+    ld a,[name_ptr+1]
+    ld h,a
+    ret
+get_entry:
+    ld a,[item_idx]
+    ld l,a
+    ld a,[item_idx+1]
+    ld h,a
+    add hl,hl
+    add hl,hl
+    ld a,[$bc94]
+    ld e,a
+    ld a,[$bc95]
+    ld d,a
+    add hl,de
+    ld e,[hl]
+    inc hl
+    ld d,[hl]
+    inc hl
+    ld c,[hl]
+    inc hl
+    ld b,[hl]
+    call name_address
+    push hl
+    push bc
+    push de
+    ld hl,$024e
+    call os_go
+    add sp,6
+    ld a,e
+    or a
+    ret
+attr:
+    push af
+    inc sp
+    ld hl,$023c
+    call os_go
+    inc sp
+    ret
+prepare_room:
+    ld hl,$c145
+    ld bc,300
+    ld d,$0f
+room_floor:
+    ld a,d
+    ld [hl+],a
+    dec bc
+    ld a,b
+    or c
+    jr nz,room_floor
+    ret
+; A = slot in 4x3 grid. DE = buffered portal upper-left, HL = map.
+cell_pos:
+    push bc
+    call coords
+    ld a,c
+    swap a
+    add a
+    ld h,$98
+    jr nc,cell_no_carry
+    inc h
+cell_no_carry:
+    add b
+    ld l,a
+    push hl
+    ld hl,$c145
+    ld e,b
+    ld d,0
+    add hl,de
+    ld de,20
+    ld a,c
+cell_y:
+    or a
+    jr z,cell_done
+    add hl,de
+    dec a
+    jr cell_y
+cell_done:
+    ld d,h
+    ld e,l
+    pop hl
+    pop bc
+    ret
+; Corner bracket map cells and per-cell CGB flips/priority, removed to floor.
+focus:
+    call cell_pos
+    dec hl
+    ld b,$89
+    call focus_cell
+    inc hl
+    inc hl
+    inc hl
+    inc hl
+    set 5,b
+    call focus_cell
+    ld de,60
+    add hl,de
+    res 5,b
+    set 6,b
+    call focus_cell
+    inc hl
+    inc hl
+    inc hl
+    inc hl
+    set 5,b
+focus_cell:
+    call vwait
+    ld a,c
+    ld [hl],a
+    ld a,1
+    ldh [$4f],a
+    call vwait
+    ld a,c
+    cp $0f
+    ld a,9
+    jr z,focus_attr
+    ld a,b
+focus_attr:
+    ld [hl],a
+    xor a
+    ldh [$4f],a
+    ret
+clear_title_buffer:
+    ld hl,$c271
+    ld b,60
+    ld a,$20
+clear_title_loop:
+    ld [hl+],a
+    dec b
+    jr nz,clear_title_loop
+    ret
+
+piece2:
+oam_wait:
+    ldh a,[$44]
+    cp 144
+    jr c,oam_wait
+    cp 152
+    jr nc,oam_wait
+    ret
+
+strip_title:
+    call name_address
+    push hl
+    ld de,228
+    add hl,de
+    bit 4,[hl]
+    pop hl
+    ret nz
+    ld b,61
+strip_scan:
+    ld a,[hl+]
+    or a
+    jr z,strip_end
+    dec b
+    jr nz,strip_scan
+    ret
+strip_end:
+    ld a,b
+    cp 59
+    ret nc
+    dec hl
+    dec hl
+    ld a,[hl]
+    and $df
+    cp $43
+    jr nz,strip_b
+    ld a,b
+    cp 58
+    ret nc
+    dec hl
+strip_b:
+    ld a,[hl-]
+    and $df
+    cp $42
+    ret nz
+    ld a,[hl-]
+    and $df
+    cp $47
+    ret nz
+    ld a,[hl]
+    cp $2e
+    ret nz
+    xor a
+    ld [hl],a
+    ret
+
+os_go:
+    ld a,[hl+]
+    ld h,[hl]
+    ld l,a
+    jp hl
+
+flush:
+    ld a,[$bc8e]
+    or a
+    jr z,dirty_flush
+full_flush:
+    call $b81d
+    call room_on
+    call paint_focus
+    jp avatar_move
+dirty_flush:
+    call dirty_title
+paint_focus:
+    ld a,[near_slot]
+    cp $ff
+    ret z
+    ld c,$1e
+    jp focus
+empty_flush:
+    push hl
+    xor a
+    ld [visible],a
+    call init_if_needed
+    call clear_title_buffer
+    call prepare_room
+    ; stock already printed "empty" text in grid, replaced by clean room.
+    ; No portal to focus when count is zero.
+    pop hl
+    jr full_flush
+dirty_title:
+    ld hl,$c271
+    ld de,$99e0
+    ld b,3
+footer_row:
+    ld c,20
+footer_cell:
+    call vwait
+    ld a,[de]
+    cp [hl]
+    jr z,footer_next
+    ld a,[hl]
+    ld [de],a
+footer_next:
+    inc hl
+    inc de
+    dec c
+    jr nz,footer_cell
+    ld a,e
+    add 12
+    ld e,a
+    jr nc,footer_more
+    inc d
+footer_more:
+    dec b
+    jr nz,footer_row
+    ret
+vwait:
+    ldh a,[$41]
+    and 2
+    jr nz,vwait
+    ret
+; Upload bank-1 visual art only on entry. Full page reset BG tile attributes.
+room_on:
+    ldh a,[$4f]
+    inc a
+    ret z
+    ld a,1
+    ldh [$4f],a
+    ld a,[active]
+    or a
+    jr nz,room_attrs
+    inc a
+    ld [active],a
+    ld hl,$80f0
+    ld de,glyphs
+    ld bc,256
+    call upload
+    ld hl,$8200
+    ld de,walk_art1
+    ld bc,256
+    call upload
+    ld de,walk_art2
+    ld bc,64
+    call upload
+    ; BG palette 1; OBJ palette 0. Only used in the room.
+    ld hl,palettes
+    ld a,$88
+    ldh [$68],a
+    ld c,$69
+    call load_palette
+    ld a,$80
+    ldh [$6a],a
+    ld c,$6b
+    call load_palette
+room_attrs:
+    ld c,9
+    call attr_grid
+    xor a
+    ldh [$4f],a
+    ret
+; Selected 16x16 OBJ consists of two 8x16 sprites. Wait for real VBlank.
+avatar_move:
+    call pick_pose
+    ld a,[px]
+    add 8
+    ld b,a
+    ld a,[py]
+    add 16
+    ld c,a
+    call oam_wait
+    ld hl,$fe00
+    ld a,c
+    ld [hl+],a
+    ld a,b
+    ld [hl+],a
+    ld a,d
+    bit 5,e
+    jr z,avatar_left_tile
+    add 2
+avatar_left_tile:
+    ld [hl+],a
+    ld a,e
+    ld [hl+],a
+    ld a,c
+    ld [hl+],a
+    ld a,b
+    add 8
+    ld [hl+],a
+    ld a,d
+    bit 5,e
+    jr nz,avatar_right_tile
+    add 2
+avatar_right_tile:
+    ld [hl+],a
+    ld a,e
+    ld [hl],a
+    ldh a,[$40]
+    or 6
+    ldh [$40],a
+    ret
+; Keep original key result and register state. Remove custom graphics before
+; stock dialog/settings/launch actions, preserving stock OAM-disabled LCD mode.
+room_off:
+    push af
+    push bc
+    push de
+    push hl
+    ldh a,[$4f]
+    inc a
+    jr z,room_off_done
+    ldh a,[$40]
+    and $f9
+    ldh [$40],a
+    call oam_wait
+    xor a
+    ld [$fe00],a
+    ld [$fe04],a
+    ld [active],a
+    ld c,a
+    inc a
+    ldh [$4f],a
+    call attr_grid
+    xor a
+    ldh [$4f],a
+room_off_done:
+    pop hl
+    pop de
+    pop bc
+    pop af
+    ret
+attr_grid:
+    ld hl,$9800
+    ld b,15
+attr_row:
+    ld d,20
+attr_cell:
+    call vwait
+    ld a,c
+    ld [hl+],a
+    dec d
+    jr nz,attr_cell
+    ld a,l
+    add 12
+    ld l,a
+    jr nc,attr_next
+    inc h
+attr_next:
+    dec b
+    jr nz,attr_row
+    ret
+page_start:
+    db 0,0
+page_end:
+    db 0
+name_ptr:
+    db 0,0
+item_idx:
+    db 0,0
+slot:
+    db 0
+active:
+    db 0
+px:
+    db 72
+py:
+    db 100
+near_slot:
+    db $ff
+prev_buttons:
+    db 15
+held:
+    db 0
+visible:
+    db 0
+row_cols:
+    db 1
+top_y:
+    db 6
+hit_index:
+    db 0
+face_tile:
+    db $1a
+face_attr:
+    db 8
+anim_tick:
+    db 0
+palettes:
+    db $5a,$5b,$e4,$1c,$cd,$56,$f8,$4a
+    db $00,$00,$e4,$1c,$93,$36,$be,$63
+pose_idle:
+    ld a,[face_tile]
+    ld d,a
+    ld a,[face_attr]
+    ld e,a
+    ret
+glyphs:
+    db $fc,$fc,$80,$80,$00,$00,$00,$00,$00,$00,$00,$00,$04,$04,$00,$00
+    db $00,$00,$01,$00,$07,$01,$07,$03,$0e,$07,$0a,$03,$1c,$0f,$1c,$0f
+    db $ff,$00,$ff,$ff,$ff,$ff,$00,$ff,$00,$ff,$00,$ff,$00,$ff,$00,$ff
+    db $00,$00,$80,$00,$e0,$80,$e0,$c0,$70,$e0,$50,$c0,$38,$f0,$38,$f0
+    db $1c,$0f,$1c,$0f,$1c,$0f,$1c,$0f,$1c,$0f,$1c,$0f,$1c,$0f,$1c,$0f
+    db $00,$ff,$00,$ef,$00,$c7,$00,$8f,$00,$1e,$00,$bd,$00,$fb,$00,$f7
+    db $38,$f0,$38,$f0,$38,$f0,$38,$f0,$38,$f0,$38,$f0,$38,$f0,$38,$f0
+    db $1c,$0f,$0a,$03,$0e,$03,$07,$01,$03,$01,$3f,$00,$3f,$00,$03,$00
+    db $00,$ff,$00,$ff,$00,$ff,$00,$ff,$ff,$ff,$ff,$ff,$ff,$00,$ff,$00
+    db $38,$f0,$50,$c0,$70,$c0,$e0,$80,$c0,$80,$fc,$00,$fc,$00,$c0,$00
+    db $3c,$c3,$40,$bf,$86,$79,$99,$66,$91,$66,$81,$7e,$42,$bd,$3c,$c3
+    db $07,$00,$08,$07,$10,$0f,$20,$1f,$4c,$33,$4f,$30,$5b,$24,$55,$2e
+    db $5b,$24,$5f,$20,$6f,$10,$f3,$0c,$be,$41,$bf,$40,$ff,$00,$7e,$00
+    db $e0,$00,$10,$e0,$08,$f0,$04,$f8,$32,$cc,$f2,$0c,$da,$24,$aa,$74
+    db $da,$24,$fa,$04,$f6,$08,$cf,$30,$7f,$80,$ff,$00,$e7,$18,$7e,$00
+    db $00,$00,$00,$00,$00,$00,$0f,$00,$0f,$07,$0c,$04,$0c,$04,$0c,$04
+
+piece3:
+; A08A..A296: audited stock directional handlers and wait only.
+; No stack frame changes. A/B/Select/Start go to original dispatcher A297.
+world_loop:
+    ; Synchronize to each new VBlank, not multiple movements in same blank.
+frame_end:
+    ldh a,[$44]
+    cp 144
+    jr nc,frame_end
+    call oam_wait
+frame_input:
+    call $0a16
+    ld a,e
+    ld [held],a
+    ld hl,prev_buttons
+    ld a,[hl]
+    cpl
+    and e
+    and $0f
+    ld b,a
+    ld a,e
+    and $0f
+    ld [hl],a
+    ld a,b
+    or a
+    jr z,walk
+    ; Keep stock A/B inversion option.
+    ld a,[$09c0]
+    or a
+    jr z,room_action
+    ld a,b
+    and 3
+    ld c,a
+    ld a,b
+    xor c
+    ld b,a
+    ld a,c
+    srl a
+    or b
+    ld b,a
+    ld a,c
+    and 1
+    add a
+    or b
+    ld b,a
+room_action:
+    ld a,[near_slot]
+    cp $ff
+    jr nz,action_ok
+    res 0,b
+action_ok:
+    ld a,b
+    or a
+    jr z,walk
+    ld hl,sp+0
+    ld [hl],a
+    call room_off
+    jp $a297
+walk:
+    ld a,[held]
+    and $f0
+    jp z,update_player
+moving:
+    ld hl,px
+    ld a,[held]
+    bit 4,a
+    jr z,walk_left
+    ld a,[hl]
+    cp 144
+    jr nc,edge_right
+    inc [hl]
+    inc [hl]
+    jr walk_y
+walk_left:
+    bit 5,a
+    jr z,walk_y
+    ld a,[hl]
+    or a
+    jr z,edge_left
+    dec [hl]
+    dec [hl]
+    jr walk_y
+edge_right:
+    ld hl,page_start
+    ld a,[hl+]
+    ld h,[hl]
+    ld l,a
+    ld de,12
+    add hl,de
+    ld d,h
+    ld e,l
+    ld hl,$bc8c
+    ld a,e
+    sub [hl]
+    inc hl
+    ld a,d
+    sbc [hl]
+    jr nc,walk_y
+    ld h,d
+    ld l,e
+    xor a
+    ld [px],a
+    jr backing_room
+edge_left:
+    ld hl,page_start
+    ld a,[hl+]
+    ld h,[hl]
+    ld l,a
+    or h
+    jr z,walk_y
+    ld de,$fff4
+    add hl,de
+    ld a,144
+    ld [px],a
+backing_room:
+    ld a,l
+    ld [$bc84],a
+    ld a,h
+    ld [$bc85],a
+    ld a,$ff
+    ld [near_slot],a
+    ld a,1
+    ld [$bc8e],a
+    jp $a079
+walk_y:
+    ld hl,py
+    ld a,[held]
+    bit 6,a
+    jr z,walk_down
+    ld a,[hl]
+    or a
+    jr z,update_player
+    dec [hl]
+    dec [hl]
+    jr update_player
+walk_down:
+    bit 7,a
+    jr z,update_player
+    ld a,[hl]
+    cp 104
+    jr nc,update_player
+    inc [hl]
+    inc [hl]
+update_player:
+    call avatar_move
+    call hit_test
+    ld hl,near_slot
+    cp [hl]
+    jp z,world_loop
+    ld b,a
+    ld a,[hl]
+    ld [hl],b
+    cp $ff
+    jr z,no_old_focus
+    push bc
+    ld c,$0f
+    call focus
+    pop bc
+no_old_focus:
+    ld a,b
+    cp $ff
+    jr nz,approach
+    call clear_title_buffer
+    call dirty_title
+    jp world_loop
+approach:
+    ld e,a
+    ld d,0
+    ld hl,page_start
+    ld a,[hl+]
+    ld h,[hl]
+    ld l,a
+    add hl,de
+    ld a,l
+    ld [$bc84],a
+    ld a,h
+    ld [$bc85],a
+    jp $a079
+; No nearest-distant selection: exact bounded proximity with gaps.
+hit_test:
+    xor a
+    ld [hit_index],a
+hit_next:
+    ld a,[hit_index]
+    ld hl,visible
+    cp [hl]
+    jp nc,hit_none
+    call coords
+    ld a,b
+    add a
+    add a
+    add a
+    add 4
+    ld hl,px
+    sub [hl]
+    add 14
+    cp 29
+    jr nc,hit_miss
+    ld a,c
+    add a
+    add a
+    add a
+    add 10
+    ld hl,py
+    sub [hl]
+    add 14
+    cp 29
+    jr nc,hit_miss
+    ld a,[hit_index]
+    ret
+hit_miss:
+    ld hl,hit_index
+    inc [hl]
+    jr hit_next
+; Center 1-3 in one row; 4 in 2x2; 5-6 in 3x2; 7-9 in 3x3;
+; 10-12 in 4x3. Last partial row independently centered.
+set_layout:
+    ld a,[page_end]
+    ld hl,page_start
+    sub [hl]
+    ld [visible],a
+    ld b,3
+    ld c,6
+    cp 4
+    jr c,save_layout
+    ld c,4
+    jr nz,layout_five
+    ld b,2
+    jr save_layout
+layout_five:
+    cp 7
+    jr c,save_layout
+    ld c,2
+    cp 10
+    jr c,save_layout
+    ld b,4
+save_layout:
+    ld a,b
+    ld [row_cols],a
+    ld a,c
+    ld [top_y],a
+init_if_needed:
+    ld a,[active]
+    or a
+    ret nz
+    ld a,72
+    ld [px],a
+    ld a,100
+    ld [py],a
+    ld a,$ff
+    ld [near_slot],a
+    jp reset_pose
+; A=slot -> B=x tile, C=y tile.
+coords:
+    ld hl,row_cols
+    ld b,[hl]
+    inc hl
+    ld c,[hl]
+    ld d,a
+    ld a,[visible]
+    ld e,a
+    ld a,d
+coord_row:
+    cp b
+    jr c,coord_col
+    sub b
+    ld d,a
+    ld a,e
+    sub b
+    ld e,a
+    ld a,c
+    add 4
+    ld c,a
+    ld a,d
+    jr coord_row
+coord_col:
+    ld d,a
+    ld a,e
+    cp b
+    jr c,coord_count
+    ld a,b
+coord_count:
+    ld b,a
+    add a
+    add a
+    add b
+    ld b,a
+    ld a,22
+    sub b
+    srl a
+    ld b,a
+    ld a,d
+    add a
+    add a
+    add d
+    add b
+    ld b,a
+    ret
+pick_pose:
+    ld a,[held]
+    and $f0
+    jp z,pose_idle
+    ld d,$2c
+    ld e,8
+    bit 4,a
+    jr nz,pose_set
+    bit 5,a
+    jr z,pose_vertical
+    set 5,e
+    jr pose_set
+pose_vertical:
+    ld d,$24
+    bit 6,a
+    jr nz,pose_set
+    ld d,$1a
+pose_set:
+    ld a,d
+    ld [face_tile],a
+    ld a,e
+    ld [face_attr],a
+    ld hl,anim_tick
+    inc [hl]
+    bit 3,[hl]
+    ret z
+    ld a,d
+    cp $1a
+    jr nz,pose_alt
+    inc d
+    inc d
+pose_alt:
+    inc d
+    inc d
+    inc d
+    inc d
+    ret
+piece4:
+walk_art1:
+    db $07,$00,$08,$07,$10,$0f,$20,$1f,$4c,$33,$4f,$30,$5b,$24,$55,$2e
+    db $5b,$24,$5f,$20,$6f,$10,$f3,$0c,$fe,$01,$ff,$00,$e7,$18,$7e,$00
+    db $e0,$00,$10,$e0,$08,$f0,$04,$f8,$32,$cc,$f2,$0c,$da,$24,$aa,$74
+    db $da,$24,$fa,$04,$f6,$08,$cf,$30,$7d,$82,$fd,$02,$ff,$00,$7e,$00
+    db $07,$00,$08,$07,$10,$0f,$27,$18,$4f,$30,$5f,$20,$5f,$20,$5f,$20
+    db $5f,$20,$7f,$00,$ff,$00,$ff,$00,$bf,$40,$bf,$40,$ff,$00,$7e,$00
+    db $e0,$00,$10,$e0,$08,$f0,$e4,$18,$f2,$0c,$fa,$04,$fa,$04,$fa,$04
+    db $fa,$04,$fe,$00,$ff,$00,$ff,$00,$ff,$00,$ff,$00,$e7,$18,$7e,$00
+    db $07,$00,$08,$07,$10,$0f,$27,$18,$4f,$30,$5f,$20,$5f,$20,$5f,$20
+    db $5f,$20,$7f,$00,$ff,$00,$ff,$00,$ff,$00,$ff,$00,$e7,$18,$7e,$00
+    db $e0,$00,$10,$e0,$08,$f0,$e4,$18,$f2,$0c,$fa,$04,$fa,$04,$fa,$04
+    db $fa,$04,$fe,$00,$ff,$00,$ff,$00,$fd,$02,$fd,$02,$ff,$00,$7e,$00
+    db $07,$00,$08,$07,$10,$0f,$23,$1c,$27,$18,$2f,$10,$2f,$10,$2e,$11
+    db $2f,$10,$6f,$10,$97,$68,$b9,$46,$fe,$01,$ff,$00,$ff,$00,$ff,$00
+    db $e0,$00,$10,$e0,$08,$f0,$f4,$08,$fc,$00,$fc,$00,$74,$88,$a8,$dc
+    db $74,$88,$fc,$00,$fc,$00,$f4,$08,$2c,$d0,$fc,$00,$fc,$00,$fc,$00
+
+load_palette:
+    ld b,8
+palette_loop:
+    call vwait
+    ld a,[hl+]
+    ldh [c],a
+    dec b
+    jr nz,palette_loop
+    ret
+hit_none:
+    ld a,$ff
+    ret
+piece5:
+walk_art2:
+    db $07,$00,$08,$07,$10,$0f,$21,$1e,$23,$1c,$27,$18,$27,$18,$27,$18
+    db $27,$18,$67,$18,$9b,$64,$bc,$43,$ff,$00,$ff,$00,$ff,$00,$ff,$00
+    db $e0,$00,$10,$e0,$08,$f0,$fc,$00,$fc,$00,$fc,$00,$dc,$20,$ac,$70
+    db $dc,$20,$fc,$00,$fc,$00,$fc,$00,$14,$e8,$fc,$00,$fc,$00,$fc,$00
+upload:
+    call vwait
+    ld a,[de]
+    ld [hl+],a
+    inc de
+    dec bc
+    ld a,b
+    or c
+    jr nz,upload
+    ret
+reset_pose:
+    ld a,$1a
+    ld [face_tile],a
+    ld a,8
+    ld [face_attr],a
+    xor a
+    ld [anim_tick],a
+    ret

@@ -1,0 +1,212 @@
+"""Actual v7 stock-browser/raw-JOYP timing simulator; synthetic FAT32 only."""
+from pathlib import Path
+import sys,hashlib,json
+from PIL import Image, ImageDraw, ImageFont
+R=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(R))
+from patch import build,OFFSET
+sys.path.insert(0,str(R/'timing-reference/tools/x7-menu'))
+from emulate import Console,Card,MOUNT,A,B,DOWN,UP,LEFT,RIGHT,SELECT,START
+stock=(R/'private/original/GBCOS.BIN').read_bytes()
+rom,lab,regions,diff=build(stock)
+assert rom==(R/'private/test-card/GBCSYS/GBCOS.BIN').read_bytes()
+assert len(rom)==81920 and lab['glyphs']+256==0xbc00
+assert lab['walk_art1']==0xa503 and lab['walk_art2']==0xa616
+assert stock[:0x1fa4]==rom[:0x1fa4] and stock[0x1fac:0x8000]==rom[0x1fac:0x8000] and stock[0xa000:]==rom[0xa000:]
+# Action dispatch, directory/scanning/page-index computation, stock entry count,
+# save/loader/in-game regions never change.
+for a,b in ((0xa000,0xa08a),(0xa297,0xa500),(0xa677,0xa6f0),(0xa8b6,0xb95d)):
+ assert stock[OFFSET(a):OFFSET(b)]==rom[OFFSET(a):OFFSET(b)],(hex(a),hex(b))
+assert rom[OFFSET(0xa500):OFFSET(0xa503)]==rom[OFFSET(0xa613):OFFSET(0xa616)]==bytes.fromhex('c377a6')
+assert hashlib.sha256(rom).hexdigest()=='5f00f1a415ae858712f6af31200bbe3231a7f12d1bd1b42d152f67626bea0c69'
+try:build(stock[:-1]+bytes([stock[-1]^1]))
+except ValueError:pass
+else:raise AssertionError('different stock accepted')
+print('PASS exact stock hash, fail closed, original stock actions/directory/loader regions byte-identical; exact V7 output hash')
+class Done(Exception):pass
+class Capture(Console):
+ def __init__(self,r,tree,raw,keys=(),initial_index=None,swap=False):
+  super().__init__(r,Card(tree),keys,True);self.raw=list(raw);self.trace=[0]*5;self.hist=[];self.nr=0;self.loader=[];self.calls=[];self.dialogs=[];self.initial_index=initial_index;self.swap=swap;self.injected=False;self.stock=r==stock
+ def write(self,a,v):
+  if 0x9800<=a<0xa000:self.trace[self.vbk]+=1
+  if 0x8000<=a<0x9800:self.trace[2]+=1
+  if 0xfe00<=a<0xfea0:self.trace[3]+=1
+  if a in (0xff69,0xff6b):self.trace[4]+=1
+  return super().write(a,v)
+ def state(self):
+  return dict(x=self.mem[lab['px']],y=self.mem[lab['py']],near=self.mem[lab['near_slot']],selected=self.word(0xbc84),depth=self.word(0xbc86),count=self.word(0xbc8c),base=self.word(lab['page_start']),visible=self.mem[lab['visible']],trace=tuple(self.trace),reads=len(self.reads)-self.nr,title=self.text()[15:18],clock=self.passed*114+self.beat,map=bytes(self.vram[0][0x1800:0x1c00]),attrs=bytes(self.vram[1][0x1800:0x1c00]),oam=bytes(self.mem[0xfe00:0xfe08]),lcdc=self.mem[0xff40])
+ def text(self):
+  t=super().text()
+  if self.mem[0xff40]&2==0:
+   self.dialogs.append((t,bytes(self.vram[1][0x1800:0x1c00]),bytes(self.mem[0xfe00:0xfe08]),self.mem[0xff40]))
+  return t
+ def step(self,pc):
+  # Fixture only: place stock browser at a known existing entry, before its
+  # original page-index calculation executes. Never modify program instructions.
+  if pc==0xa470 and self.initial_index is not None and not self.injected:
+   assert self.initial_index<self.word(0xbc8c)
+   self.mem[0xbc84:0xbc86]=self.initial_index.to_bytes(2,'little');self.injected=True
+  if not self.stock and pc==lab['frame_input']:
+   self.hist.append(self.state());self.trace=[0]*5;self.nr=len(self.reads)
+   if not self.raw:raise Done()
+   self.pad=[self.raw.pop(0)]
+  if pc==0xa9ba:self.calls.append((self.word(0xbc84),self.word(0xbc86),self.word(0xbc8c),self.sp,self.word(self.sp)))
+  if pc==0x1784:
+   ptr=self.word(self.sp+2)
+   self.loader.append((self.word(0xbc84),self.word(0xbc86),self.word(0xbc8c),bytes(self.mem[ptr:ptr+229]),self.mem[self.sp+4],self.sp,self.mem[0xff40],bytes(self.mem[0xfe00:0xfe08])))
+   raise Done()
+  return super().step(pc)
+ def picture(self):
+  # Render from actual emulator's VRAM, palettes, LCDC and OAM. Respect CGB
+  # background priority and horizontal flip omitted by the upstream renderer.
+  img=Image.new('RGB',(160,144));put=img.load()
+  def color(pal,idx,v):
+   i=idx*8+v*2;c=pal[i]|pal[i+1]<<8
+   return tuple(((c>>s)&31)*255//31 for s in (0,5,10))
+  for y,line in enumerate(self.last or []):
+   if line is None:continue
+   lcdc,scy,scx,bgp,obp,pal=line;bgpval=[0]*160;pri=[False]*160
+   for x in range(160):
+    mx,my=(x+scx)&255,(y+scy)&255;cell=(0x1c00 if lcdc&8 else 0x1800)+my//8*32+mx//8
+    tile,attr=self.vram[0][cell],self.vram[1][cell];row=7-my%8 if attr&0x40 else my%8;bit=mx%8 if attr&0x20 else 7-mx%8
+    at=(tile if lcdc&16 or tile>127 else tile+256)*16+row*2;bank=self.vram[(attr>>3)&1]
+    v=((bank[at]>>bit)&1)|(((bank[at+1]>>bit)&1)<<1);bgpval[x]=v;pri[x]=bool(attr&0x80)
+    put[x,y]=color(pal,attr&7,v)
+   if not lcdc&2:continue
+   tall=16 if lcdc&4 else 8;shown=0;occupied=set()
+   for i in range(40):
+    sy,sx,tile,attr=self.mem[0xfe00+i*4:0xfe04+i*4];row=y-sy+16
+    if not 0<=row<tall:continue
+    shown+=1
+    if shown>10:break
+    if tall==16:tile &= 0xfe
+    if attr&0x40:row=tall-1-row
+    bank=self.vram[(attr>>3)&1];at=tile*16+row*2
+    for k in range(8):
+     x=sx-8+k;bit=k if attr&0x20 else 7-k
+     v=((bank[at]>>bit)&1)|(((bank[at+1]>>bit)&1)<<1)
+     if not v or not 0<=x<160 or x in occupied:continue
+     occupied.add(x)
+     if lcdc&1 and bgpval[x] and (pri[x] or attr&0x80):continue
+     put[x,y]=color(self.pal[1],attr&7,v)
+  return img
+def capture(tree,raw=(),keys=(),r=rom,initial_index=None,swap=False):
+ c=Capture(r,tree,raw,keys,initial_index,swap);c.pal[0][:8]=r[0x1fa4:0x1fac]
+ assert c.run(MOUNT) and c.r['e']==0;c.sp=0xdfff
+ if swap:c.mem[0x09c0]=1
+ try:c.run(0xa000)
+ except Done:pass
+ assert not c.dropped,('dropped',c.dropped)
+ assert not c.writes,('SD writes',c.writes)
+ return c
+GRID=[y*32+x for y in range(15) for x in range(20)]
+def positions(n):
+ if not n:return []
+ cols=2 if n==4 else 3 if n<=9 else 4
+ rows=(n+cols-1)//cols;top=8-2*rows
+ return [((22-5*min(cols,n-(i//cols)*cols))//2+5*(i%cols),top+4*(i//cols)) for i in range(n)]
+def corners(pos):
+ x,y=pos;o=32*y+x
+ return [o-1,o+3,o+63,o+67]
+def expect_near(h):
+ for i,(x,y) in enumerate(positions(h['visible'])):
+  if abs(h['x']-(x*8+4))<=14 and abs(h['y']-(y*8+10))<=14:return i
+ return 255
+def same_room(a,b):return (a['depth'],a['count'],a['base'])==(b['depth'],b['count'],b['base'])
+def check_world(c,desc):
+ changes=0;still=0;maxmove=0;maxmap=0;maxreads=0;transitions=0
+ for i,h in enumerate(c.hist):
+  assert 0<=h['x']<=144 and 0<=h['y']<=104
+  assert h['lcdc']&6==6
+  assert h['oam'][0]==h['oam'][4]==h['y']+16 and h['oam'][1]==h['x']+8 and h['oam'][5]==h['x']+16
+  pos=positions(h['visible'])
+  assert all(h['attrs'][k]&8 for k in GRID),'room bank attr missing'
+  assert sum(h['map'][k]==0x10 for k in GRID)==len(pos),(desc,'wrong visible portal count')
+  for x,y in pos:
+   k=32*y+x;assert h['map'][k:k+3]==bytes([0x10,0x11,0x12]);assert h['map'][k+32]==0x13 and h['map'][k+33] in (0x14,0x19) and h['map'][k+34]==0x15
+   assert h['map'][k+64:k+67]==bytes([0x16,0x17,0x18])
+  if h['near']==255:
+   assert not any(h['title']),(desc,'distant title visible',h['title'])
+   assert sum(h['map'][k]==0x1e for k in GRID)==0,(desc,'distant ghost bracket')
+  else:
+   assert h['near']==expect_near(h),(desc,'wrong proximity',h['x'],h['y'],h['near'],expect_near(h))
+   assert h['selected']==h['base']+h['near'],(desc,'wrong selected stock id')
+   cs=corners(pos[h['near']]);assert all(h['map'][k]==0x1e for k in cs)
+   assert [h['attrs'][k] for k in cs]==[0x89,0xa9,0xc9,0xe9]
+   assert sum(h['map'][k]==0x1e for k in GRID)==4
+  if i:
+   prev=c.hist[i-1];n=h['trace']
+   if same_room(prev,h):
+    # After first frame in room, idle or movement refreshes bounded proximity.
+    # Returning from dialogs intentionally respawns and redraws.
+    if n[0]<480:
+     assert h['near']==expect_near(h),(desc,'missed nearby portal',h['x'],h['y'])
+     assert abs(h['x']-prev['x'])<=2 and abs(h['y']-prev['y'])<=2,(desc,'selection snap')
+     assert n[2]==0 and n[4]==0 and n[3]<=8,(desc,'art reload/full OAM',n)
+     assert n[0]<=68 and n[1]<=8,(desc,'full map redraw',n)
+     allowed=set()
+     for st in (prev,h):
+      if st['near']!=255:allowed.update(corners(pos[st['near']]))
+     assert all(prev['map'][k]==h['map'][k] for k in GRID if k not in allowed),(desc,'moving room background')
+     if h['near']==prev['near']:
+      assert n[0]==0 and n[1]==0 and h['reads']==0,(desc,'unchanged focus caused VRAM or SD I/O',n,h['reads'])
+      still+=1
+     else:changes+=1;maxreads=max(maxreads,h['reads'])
+     maxmove=max(maxmove,(h['clock']-prev['clock'])/(154*114));maxmap=max(maxmap,n[0])
+   else:transitions+=1
+ for t,attr,oam,lcdc in c.dialogs:
+  assert not lcdc&2 and not oam[0] and not oam[4] and not any(attr[k]&8 for k in GRID),(desc,'ghost graphics in stock dialog')
+ print('PASS',desc,len(c.hist),'frame samples,',still,'unchanged focus frames,',changes,'proximity changes,',transitions,'world/room changes; max move frames',round(maxmove,2),'map writes',maxmap,'selection SD reads',maxreads)
+ return c
+def identity(x):
+ idx,depth,count,entry,mode,sp,*_=x
+ return idx,depth,count,entry.split(b'\0')[0],entry[213:229],mode,sp
+one={'Cave Noire.gb':bytes(32768)}
+c=check_world(capture(one,[0,A,0]+[UP]*20+[0]*12+[DOWN]*20+[0,A,0]),'real held D-pad motion, approach/leave, A blocked twice in open floor')
+assert not c.calls and not c.loader and any(h['near']==0 for h in c.hist) and c.hist[-1]['near']==255
+assert c.hist[3]['y']==100 and c.hist[23]['y']==60 and c.hist[-1]['y']==100
+a=check_world(capture(one,[UP]*20+[0,A],[A]),'exact stock launch when within range')
+b=capture(one,keys=[A,A],r=stock)
+assert a.calls==b.calls and list(map(identity,a.loader))==list(map(identity,b.loader)) and a.loader
+assert all(not x[-2]&2 and not x[-1][0] and not x[-1][4] for x in a.loader)
+print('PASS exact stock loader entry and stack, true filename/metadata, sprite cleared before loader')
+# Actual swap setting: physical B acts as logical A.
+sw=check_world(capture(one,[UP]*20+[0,B],[A],swap=True),'original A/B swap option')
+assert sw.loader
+nested={'Archive.gb':{'Cave Noire.gb':b'x'*32768,'Other.gbc':b'x'*32768}}
+n=check_world(capture(nested,[UP]*20+[0,A,0]+[LEFT]*5+[0,B,0]),'room portal enters actual directory, B returns')
+assert any(h['depth']==1 and h['count']==2 for h in n.hist) and n.hist[-1]['depth']==0
+e=check_world(capture({'Empty':{}},[UP]*20+[0,A,0]+[LEFT]*12+[A,0,B,0]),'empty room freely walkable, A no-op, B back')
+assert any(h['count']==0 for h in e.hist) and e.hist[-1]['depth']==0
+settings=check_world(capture(one,[0,SELECT,0],[B]),'stock settings menu and no ghost sprite')
+assert settings.dialogs
+# Check centered layouts for all 12 possible sizes.
+for k in range(1,13):
+ x=capture({f'DEMO{i:02d}.GB':b'' for i in range(k)},[0])
+ check_world(x,f'centered layout {k}')
+# Two screen-edge transitions. Backing chunks never show page labels.
+tree={f'Game {i:02d}.gb':bytes(32768) for i in range(15)}
+w=check_world(capture(tree,[RIGHT]*45+[LEFT]*12),'world edge transitions left/right, partial final room')
+assert any(h['base']==12 and h['x']==0 for h in w.hist) and any(h['base']==0 and h['x']==144 for h in w.hist)
+assert all(not any('Page' in line or 'HALL:' in line for line in w.text()) for _ in [0])
+# Real high index fixture, then actual edge travel from entry 252 to 264, near id>=255.
+large={f'DEMO{i:04d}.GBC':b'' for i in range(275)}
+h=check_world(capture(large,[RIGHT]*51+[0],initial_index=252),'16-bit backing indices, actual world crossing above 255')
+assert any(t['base']==264 and t['x']==0 for t in h.hist) and h.hist[-1]['selected']>=264
+# Native all-direction actual art uploaded, and each animation uses exact tile IDs.
+poses=check_world(capture(one,[UP]*16+[DOWN]*16+[RIGHT]*16+[LEFT]*16+[0]),'all four directions and two original walk poses')
+# Back frames 24/28, front 1a/20, right 2c/30, mirrored left (2e/32 first tile, attr 28).
+sets=[set(x['oam'][2] for x in poses.hist[i+1:i+17]) for i in (0,16,32,48)]
+assert sets==[{0x24,0x28},{0x1a,0x20},{0x2c,0x30},{0x2e,0x32}],sets
+assert all(x['oam'][3]==0x28 for x in poses.hist[49:65])
+assert bytes(poses.vram[1][0xf0:0x1f0])==rom[OFFSET(lab['glyphs']):OFFSET(lab['glyphs'])+256]
+assert bytes(poses.vram[1][0x200:0x300])==rom[OFFSET(lab['walk_art1']):OFFSET(lab['walk_art1'])+256]
+assert bytes(poses.vram[1][0x300:0x340])==rom[OFFSET(lab['walk_art2']):OFFSET(lab['walk_art2'])+64]
+assert bytes(poses.vram[0][:0x1800])==bytes(b.vram[0][:0x1800])
+print('PASS native all six original poses, actual OAM flip, VRAM bank0 font unchanged')
+# Actual snapshots from simulation (not mockups) with integer scaling.
+dest=R/'private/preview'
+dest.mkdir(mode=0o700,parents=True,exist_ok=True)
+for name,t,raw in [('open',one,[]),('near',one,[UP]*20),('walk',tree,[RIGHT]*8),('centered-three',{f'Game {i}.gb':b'' for i in range(3)},[0]),('centered-four',{f'Game {i}.gb':b'' for i in range(4)},[0])]:
+ x=capture(t,raw);x.wait(20000);im=x.picture();im.save(dest/f'v7-{name}.png');im.resize((640,576),Image.Resampling.NEAREST).save(dest/f'v7-{name}-4x.png')
+print('ALL PASS — native source execution and synthetic hardware timing; physical hardware still untested.')
