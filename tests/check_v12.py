@@ -1,4 +1,4 @@
-"""Actual v11 stock-browser/raw-JOYP timing simulator; synthetic FAT32 only."""
+"""Actual v12 stock-browser/raw-JOYP timing simulator; synthetic FAT32 only."""
 from pathlib import Path
 import sys,hashlib,json
 from PIL import Image, ImageDraw, ImageFont
@@ -12,17 +12,17 @@ rom,lab,regions,diff=build(stock)
 assert rom==(R/'private/test-card/GBCSYS/GBCOS.BIN').read_bytes()
 assert len(rom)==81920 and lab['glyphs']+272<=0xbc00
 assert 0xa4b4<=lab['walk_art1'] and lab['walk_art2']==lab['walk_art1']+256 and lab['walk_art2']+64<=0xa677
-assert stock[:0x1fa4]==rom[:0x1fa4] and stock[0x1fac:0x8000]==rom[0x1fac:0x8000] and stock[0xa000:]==rom[0xa000:]
+assert stock[:0xa7d]==rom[:0xa7d] and rom[0xa7d]==0 and stock[0xa7e:0x1fa4]==rom[0xa7e:0x1fa4] and stock[0x1fac:0x8000]==rom[0x1fac:0x8000] and stock[0xa000:]==rom[0xa000:]
 # Action dispatch, directory/scanning/page-index computation, stock entry count,
 # save/loader/in-game regions never change.
 for a,b in ((0xa000,0xa08a),(0xa297,0xa4b1),(0xa677,0xa67f),(0xa88f,0xa894),(0xa9ba,0xb95d)):
  assert stock[OFFSET(a):OFFSET(b)]==rom[OFFSET(a):OFFSET(b)],(hex(a),hex(b))
 assert rom[OFFSET(0xa4b1):OFFSET(0xa4b4)]==bytes.fromhex('c377a6')
-assert hashlib.sha256(rom).hexdigest()=='76caf8f3b019100496973f859502ff73429190dc9d4714583a3a3f504c66dc76'
+assert hashlib.sha256(rom).hexdigest()=='6b7bed95d051e30ecef1aece89139fe93c7c05f07fcff05d546f1cabc9c5705c'
 try:build(stock[:-1]+bytes([stock[-1]^1]))
 except ValueError:pass
 else:raise AssertionError('different stock accepted')
-print('PASS exact stock hash, fail closed, original stock actions/directory/loader regions byte-identical; exact V11 output hash')
+print('PASS exact stock hash, fail closed, original stock actions/directory/loader regions byte-identical; exact V12 output hash')
 class Done(Exception):pass
 class Capture(Console):
  def __init__(self,r,tree,raw,keys=(),initial_index=None,swap=False):
@@ -140,7 +140,7 @@ def corners(pos):
 def expect_near(h):
  for i,(x,y) in enumerate(positions(h['visible'],h['depth'])):
   if abs(h['x']-(x*8+4))<=14 and abs(h['y']-(y*8+10))<=14:return i
- if h['depth'] and abs(h['x']-68)<=14 and abs(h['y']-114)<=14:return 254
+ if h['depth'] and (h['base']==0 or h['visible']==0) and abs(h['x']-68)<=14 and abs(h['y']-114)<=14:return 254
  return 255
 def same_room(a,b):return (a['depth'],a['count'],a['base'])==(b['depth'],b['count'],b['base'])
 def check_world(c,desc):
@@ -156,16 +156,16 @@ def check_world(c,desc):
   assert h['map'][17*32:17*32+20] == bytes((v|0x80) for v in h['map'][17*32:17*32+20]),'footer needs dark font attribute'
 
   assert all(h['attrs'][k]&8 for k in GRID),'room bank attr missing'
-  assert sum(h['map'][k]==0x10 for k in GRID)==len(pos)+bool(h['depth']),(desc,'wrong visible portal count')
+  assert sum(h['map'][k]==0x10 for k in GRID)==len(pos)+bool(h['depth'] and (h['base']==0 or h['visible']==0)),(desc,'wrong visible portal count')
   for x,y in pos:
    k=32*y+x;assert h['map'][k:k+3]==bytes([0x10,0x11,0x12]);assert h['map'][k+32]==0x13 and h['map'][k+33] in (0x14,0x19) and h['map'][k+34]==0x15
    assert h['map'][k+64:k+67]==bytes([0x16,0x17,0x18])
-  if h['depth']:
+  if h['depth'] and (h['base']==0 or h['visible']==0):
    k=13*32+8
    assert h['map'][k:k+3]==bytes([0x10,0x11,0x12])
    assert h['map'][k+33]==0x36 and h['map'][k+64:k+67]==bytes([0x16,0x17,0x18]),'return mirror missing'
    assert all(abs(y-13)>=4 or abs(x-8)>=4 for x,y in pos),'return mirror overlap'
-  else:assert 0x36 not in [h['map'][k] for k in GRID],'root should have no Back mirror'
+  else:assert 0x36 not in [h['map'][k] for k in GRID],'root/later segment should have no Back mirror'
   if h['near']==255:
    assert not any(h['title']) and h['name_len']==0,(desc,'distant title visible',h['title'])
    assert all(h['oam'][i]==0 for i in (0,4,8,12)),(desc,'distant ghost bracket OAM')
@@ -243,14 +243,25 @@ assert any(h['depth']==1 and h['count']==0 and h['near']==254 for h in empty.his
 for k in range(1,13):
  child=check_world(capture({'Room':{f'Game{i:02d}.gb':b'' for i in range(k)}},[UP]*20+[0,A,0]),f'child centered {k} plus return mirror')
  assert child.hist[-1]['depth']==1 and child.hist[-1]['visible']==k and child.hist[-1]['near']==255
-# Multi-segment child: cross to second display, walk back toward its Back portal,
-# enter it, emerge next to actual original parent portal rather than arbitrary index.
-child_tree={'Archive':{f'Game{i:02d}.gb':b'' for i in range(15)}}
-cross=check_world(capture(child_tree,[UP]*20+[0,A,0]+[RIGHT]*40+[RIGHT]*31+[DOWN]*3+[0,A,0]),'child multi-segment return mirror restores parent')
-assert any(h['depth']==1 and h['base']==12 for h in cross.hist)
+# Multi-segment child: first room has Back, subsequent rooms do not. Walk
+# to the former Back spot, press A (no action), then walk left to the first
+# room and use the restored Back to emerge at the original parent portal.
+child_tree={'Archive':{f'Game{i:02d}.gb':b'' for i in range(27)}}
+enter=[UP]*20+[0,A,0]+[RIGHT]*71+[DOWN]*3+[0,A,0]
+no_back=check_world(capture(child_tree,enter),'later child room no invisible return portal or A action')
+assert no_back.hist[-1]['depth']==1 and no_back.hist[-1]['base']==12
+assert no_back.hist[-1]['near']==255 and 54<=no_back.hist[-1]['x']<=82
+assert len(no_back.calls)==1 and not no_back.loader
+# Walk across third segment and back through second to first, remaining at
+# the bottom where there are no real game portals.
+cross=check_world(capture(child_tree,enter+[RIGHT]*78+[0]+[LEFT]*149+[0,A,0]),'child three segments then first-room Back restores parent')
+assert {h['base'] for h in cross.hist if h['depth']==1}=={0,12,24}
 assert cross.hist[-1]['depth']==0 and (cross.hist[-1]['x'],cross.hist[-1]['y'])==(68,82)
-during=cross.hist
-assert all(h['map'][13*32+8+33]==0x36 for h in during if h['depth']==1)
+assert len(cross.calls)==1 and not cross.loader
+assert all((h['map'][13*32+8+33]==0x36)==(h['base']==0) for h in cross.hist if h['depth']==1)
+# Stock B remains available from a non-first segment if desired.
+bfallback=check_world(capture(child_tree,enter+[B,0]),'later child room stock B fallback')
+assert bfallback.hist[-1]['depth']==0 and len(bfallback.calls)==1
 # Nested child -> grandchild -> child -> root. Original index restored each time.
 nested2={'Archive':{'Inside':{'Game.gb':b''}}}
 d=check_world(capture(nested2,[UP]*20+[0,A,0]+[UP]*20+[0,A,0]+[DOWN]*3+[0,A,0]+[DOWN]*36+[0,A,0]),'two nested return mirrors')
@@ -330,5 +341,5 @@ print('PASS native all six original poses, actual OAM flip, VRAM bank0 font unch
 dest=R/'private/preview'
 dest.mkdir(mode=0o700,parents=True,exist_ok=True)
 for name,t,raw in [('open',one,[]),('near',one,[UP]*20),('walk',tree,[RIGHT]*8),('centered-three',{f'Game {i}.gb':b'' for i in range(3)},[0]),('centered-four',{f'Game {i}.gb':b'' for i in range(4)},[0]),('edge-exit',tree,[0]*16),('long-title',longtree,[UP]*20+[0]*100),('child-return',nested,[UP]*20+[0,A,0]+[DOWN]*3+[0]),('child-full',{'Room':{f'Game{i:02d}.gb':b'' for i in range(12)}},[UP]*20+[0,A,0])]:
- x=capture(t,raw);x.wait(20000);im=x.picture();im.save(dest/f'v11-{name}.png');im.resize((640,576),Image.Resampling.NEAREST).save(dest/f'v11-{name}-4x.png')
+ x=capture(t,raw);x.wait(20000);im=x.picture();im.save(dest/f'v12-{name}.png');im.resize((640,576),Image.Resampling.NEAREST).save(dest/f'v12-{name}-4x.png')
 print('ALL PASS — native source execution and synthetic hardware timing; physical hardware still untested.')

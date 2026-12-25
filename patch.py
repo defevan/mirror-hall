@@ -71,9 +71,17 @@ def build(stock):
     palette=b''.join((rgb(26,26,22),rgb(4,7,8),rgb(5,11,12),rgb(31,31,27)))
     d[palette_offset:palette_offset+8]=palette
     region.append((palette_offset,palette_offset+8,'verified CGB palette data'))
+    # Unique, stock NUL-terminated cosmetic startup label. Its renderer
+    # checks NUL before writing any glyph. Keep every startup instruction,
+    # init call, flush, palette and real error handler unchanged.
+    startup_label=0x0a7d
+    if stock[startup_label:startup_label+11]!=b'OS init...\0' or stock.count(b'OS init...\0')!=1 or stock[0x0a4b:0x0a4e]!=bytes.fromhex('117d0a') or stock.count(bytes.fromhex('117d0a'))!=1:
+        raise ValueError('Startup label baseline or unique reference mismatch')
+    d[startup_label]=0
+    region.append((startup_label,startup_label+1,'empty cosmetic OS init text; all startup instructions unchanged'))
     diff=[i for i,(a,b) in enumerate(zip(stock,d)) if a!=b]
     if not all(any(lo<=i<hi for lo,hi,_ in region) for i in diff):raise ValueError('Binary diff escaped its allowlist')
-    if not (stock[:palette_offset]==d[:palette_offset] and stock[palette_offset+8:0x8000]==d[palette_offset+8:0x8000] and stock[0xa000:]==d[0xa000:]):raise ValueError('Boot/home/other overlays changed beyond palette data')
+    if not (stock[:startup_label]==d[:startup_label] and stock[startup_label+1:palette_offset]==d[startup_label+1:palette_offset] and stock[palette_offset+8:0x8000]==d[palette_offset+8:0x8000] and stock[0xa000:]==d[0xa000:]):raise ValueError('Boot/home/other overlays changed beyond startup label and palette data')
     return bytes(d),labels,region,diff
 
 def local_private(path):
@@ -107,5 +115,5 @@ def make():
     report={'stock_sha256':STOCK,'output_sha256':hashlib.sha256(patched).hexdigest(),'size':len(patched),'changed_bytes':len(diff),'allowed_ranges':regions,'labels':labels,'reference_commit':REF}
     write_private(ROOT/'private'/'diff-report.json',(json.dumps(report,indent=2)+'\n').encode())
     print(json.dumps(report,indent=2))
-    print('Only browser rendering code and verified palette bytes changed; stock boot/loader/navigation/save/RTC/in-game code unchanged.')
+    print('Only browser rendering, verified palette bytes and one cosmetic startup-label byte changed; stock startup instructions/loader/save/RTC/in-game code unchanged.')
 if __name__=='__main__':make()

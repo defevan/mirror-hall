@@ -1,6 +1,6 @@
 """Extra tests: actual OAM transparency/overlap pixels and high-index loader."""
 from pathlib import Path
-p=Path(__file__).with_name('check_v11.py');scope={'__file__':str(p.resolve())}
+p=Path(__file__).with_name('check_v12.py');scope={'__file__':str(p.resolve())}
 exec(compile(p.read_text().split("one={'Cave Noire.gb'")[0],str(p),'exec'),scope)
 capture=scope['capture'];check=scope['check_world'];identity=scope['identity'];stock=scope['stock']
 A=scope['A'];UP=scope['UP'];DOWN=scope['DOWN'];LEFT=scope['LEFT'];RIGHT=scope['RIGHT'];R=scope['R']
@@ -42,7 +42,7 @@ for j,raw in enumerate(([UP]*16+[RIGHT]*5,[UP]*16+[LEFT]*7,[UP]*30+[LEFT]*7,[UP]
   expected=tuple(((v15>>s)&31)*255//31 for s in (0,5,10))
   assert with_cursor.getpixel(xy)==expected,(xy,'cursor not above actor')
  if both:
-  with_cursor.resize((640,576),scope['Image'].Resampling.NEAREST).save(R/'private/preview/v11-actual-overlap-4x.png')
+  with_cursor.resize((640,576),scope['Image'].Resampling.NEAREST).save(R/'private/preview/v12-actual-overlap-4x.png')
  print('PASS',len(cursor),'cursor opaque pixels only;',len(both),'intersect visible actor pixels, verified priority')
 assert intersection_count>0,'no actual overlapping pixel in fixture'
 print('PASS transparent background pixel equality and actual OAM cursor/actor overlap',intersection_count,'pixels')
@@ -87,9 +87,20 @@ def proof_frame(self):
   colors=set(im.getdata())
   assert colors=={(26*255//31,26*255//31,22*255//31)},colors
   assert self.mem[0xff40]&0x80
-  im.resize((640,576),scope['Image'].Resampling.NEAREST).save(R/'private/preview/v11-actual-tan-frame-4x.png')
+  im.resize((640,576),scope['Image'].Resampling.NEAREST).save(R/'private/preview/v12-actual-tan-frame-4x.png')
   saved.append(colors)
 Capture.frame_done=proof_frame
 m=check(capture({'Room':{'Game.gb':b''}},[UP]*20+[0,A,0]+[DOWN]*3+[0,A,0]),'actual masked child and return frames')
 assert saved and m.tanframes
 print('PASS actual rendered tan frame, LCD never disabled, exact uniform floor color',saved,'fully masked frame count',m.tanframes)
+
+# An empty child entered from a high parent page has a stale backing index.
+# There must be no phantom left transition; walk to the wall and back, then
+# enter the first-room Back, preserving the actual high parent id.
+pairs=list({f'DEMO{i:04d}.GBC':b'' for i in range(275)}.items());pairs[272]=('Empty',{})
+empty=check(capture(dict(pairs),[RIGHT]*51+[0,A,0]+[LEFT]*40+[0,A,0]+[RIGHT]*34+[DOWN]*3+[0,A,0],initial_index=252),'high-index empty child real left boundary, Back and exact parent')
+assert any(h['depth']==1 and h['visible']==0 and h['x']==0 and h['near']==255 for h in empty.hist)
+assert all(h['visible']==0 and h['count']==0 and not h['map'][8*32] in (0x34,0x35) for h in empty.hist if h['depth']==1)
+assert empty.hist[-1]['depth']==0 and empty.hist[-1]['selected']==272 and empty.hist[-1]['base']==264
+assert (empty.hist[-1]['x'],empty.hist[-1]['y'])==(28,114) and len(empty.calls)==1
+print('PASS empty child blocks phantom stale left page, restores exact parent 272')

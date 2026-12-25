@@ -230,7 +230,12 @@ settled_frame:
     call draw_arrows
 settled_next:
     jp world_loop
+last_depth:
+    db 0
 piece2:
+hit_none:
+    ld a,$ff
+    ret
 oam_wait:
     ldh a,[$44]
     cp 144
@@ -545,8 +550,7 @@ frame_input:
     and c
     ld b,a
     ld [hl],c
-    ld a,b
-    or a
+    ; AND above already set Z; LD does not change flags.
     jr z,walk
     ; Keep stock A/B inversion option.
     ld a,[$09c0]
@@ -620,9 +624,12 @@ edge_right:
     ld [px],a
     jr backing_room
 edge_left:
+    ; Empty child may retain stale page_start from its parent. Use actual
+    ; left-neighbor flag (also used by arrow and Back presence).
+    ld a,[edge_flags]
+    rrca
+    jr nc,walk_y
     call load_page_start
-    or h
-    jr z,walk_y
     ld de,$fff4
     add hl,de
     ld a,144
@@ -696,8 +703,7 @@ hit_next:
     cp [hl]
     jr c,hit_coords
     jp nz,hit_none
-    ld a,[$bc86]
-    or a
+    call has_back
     jp z,hit_none
     ld a,$fe
     ld [hit_index],a
@@ -872,10 +878,6 @@ palette_loop:
     dec b
     jr nz,palette_loop
     ret
-hit_none:
-    ld a,$ff
-    ret
-
 upload:
     call vwait
     ld a,[de]
@@ -888,10 +890,10 @@ upload:
     ret
 reset_pose:
     ld [face_tile],a
-    ld a,8
-    ld [face_attr],a
-    xor a
-    ld [anim_tick],a
+    ld hl,face_attr
+    ld [hl],8
+    inc hl
+    ld [hl],0
     ret
 
 
@@ -912,16 +914,22 @@ draw_portal:
     ld a,$16
     jp three_tiles
 draw_return:
-    ld a,[$bc86]
-    or a
+    call has_back
     ret z
     ld de,$c251
     ld c,$36
     jp draw_portal
 
-
-last_depth:
-    db 0
+; First segment of a non-root room only. edge_flags bit0 is the
+; existence of a left neighbor, and is cleared for empty rooms.
+; Mask depth to zero for later segments; same test for drawing and hits.
+has_back:
+    ld a,[edge_flags]
+    and 1
+    dec a
+    ld hl,$bc86
+    and [hl]
+    ret
 focus_back:
     call clear_title_buffer
     ld hl,back_name
