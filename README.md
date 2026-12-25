@@ -3,7 +3,7 @@
 A native pixel-art portal-world ROM browser for the EverDrive-GB X7,
 inspired by walking through game worlds rather than navigating a list.
 This is a source-only local patch, not a replacement firmware or an
-official Krikzz product. **Initial snapshot: V7.**
+official Krikzz product. **Current candidate: V8 (V7 preserved in Git history).**
 
 Target: genuine EverDrive-GB X7 Model 17 Rev.E, OS 1.06, FPGA 07, on
 Game Boy Color. It replaces the browser presentation and direction
@@ -11,6 +11,18 @@ input loop while preserving the stock file enumeration, action dispatcher,
 game loader, saves, RTC, in-game menu, and other overlays. Exact stock
 input and bounds are enforced. No proprietary OS or ROM binaries are
 included.
+
+## V8 visual changes
+
+- Full square brackets around mirrors, with CGB background priority.
+- Compact bottom title strip and free walking down to y120.
+- Long title marquee caches the display record (up to 224 bytes) and
+  scrolls one glyph every eight frames after a 60-frame pause, with
+  no repeated SD reads. It pauses at the end and resets on focus change.
+- Bouncing side chevrons identify adjacent map segments.
+- Room transitions and handoff to stock dialogs blank LCD only during
+  VBlank, render the complete hidden map/attributes/pose, then enable
+  the completed image. Physical display behavior still needs testing.
 
 ## Controls
 
@@ -29,7 +41,7 @@ included.
 
 ## Build locally
 
-Python 3.13 and Pillow 12.3.0 were used for V7. Set up a local virtual
+Python 3.13 and Pillow 12.3.0 were used for V8. Set up a local virtual
 environment and install the pinned dependency:
 
 ```sh
@@ -70,17 +82,17 @@ not download stock OS files.
 ```sh
 python src/make_art.py
 python patch.py
-python tests/check_v7.py
+python tests/check_v8.py
 ```
 
 The art generator regenerates the tile source from the included licensed
 sprite strip and original procedural floor/mirror art. Matching
-bytes are embedded in the V7 browser assembly. The patcher writes only
+bytes are embedded in the V8 browser assembly. The patcher writes only
 the local ignored file `private/test-card/GBCSYS/GBCOS.BIN`; expected
-V7 SHA-256:
+V8 SHA-256:
 
 ```text
-5f00f1a415ae858712f6af31200bbe3231a7f12d1bd1b42d152f67626bea0c69
+ddffc89d6f3900f32fb9c835e16d644506d0f7608c159260e54bf77430421a7d
 ```
 
 Keep the entire `private/` directory off Git. The build never requires
@@ -101,15 +113,19 @@ simulation tests are not a guarantee of every hardware/save/RTC behavior.
 
 ## Verification and scope
 
-V7 uses bounded overlay replacement, exact stock SHA and byte comparison
+V8 uses bounded overlay replacement, exact stock SHA and byte comparison
 to guard original unchanged regions. The independent timing tests check
-380 simulated input-frame samples, 2px walking, far-A blocked, nearby
+1,268 asserted simulated input-frame samples, 2px walking, far-A blocked, nearby
 stock loader handoff, A/B swap, all twelve centered layouts, empty/nested
 rooms, actual map crossings above index 255, six original walk poses,
-OAM horizontal flip, title rendering and bank-0 font preservation.
-They check exact V7 output hash and reject a mutated stock byte. No
-hardware was accessed during repository preparation. Reports/preview
-images are local, not part of the source release.
+OAM horizontal flip, long-name marquee, arrow visibility/animation,
+VBlank-only LCD disable and complete hidden redraw, title rendering
+and bank-0 font preservation.
+They check exact V8 output hash and reject a mutated stock byte. V7
+movement was confirmed on the owner’s physical hardware; V8 has not
+yet had a physical card test. No hardware was accessed during repository
+preparation. Reports and preview images are local, not part of the source
+release.
 
 ## License and attribution
 
@@ -127,5 +143,5 @@ This project does not grant rights to proprietary vendor software,
 games, trademarks or other third-party material. Original/patched stock
 OS, proprietary disassembly, commercial games, save data, output
 binaries and private machine artifacts must never be committed or
-distributed. This initial source-only snapshot is intended for private
+distributed. This source-only snapshot is intended for private
 review before any public release.

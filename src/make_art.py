@@ -54,3 +54,12 @@ for frame in range(1,6):
     extra.extend(tile(actor,x,y) for x,y in ((0,0),(0,8),(8,0),(8,8)))
 for name,arr in [('walk-art1',extra[:16]),('walk-art2',extra[16:])]:
     (R/'src'/(name+'.asm')).write_text(name.replace('-','_')+':\n'+''.join('    db '+','.join('$%02x'%v for v in t)+'\n' for t in arr))
+
+# Rightward chevron; left mirror via CGB horizontal flip. Two phase offsets.
+arrows=[]
+for xshift in (0,1):
+    a=Image.new('L',(8,8),0);d=ImageDraw.Draw(a)
+    d.polygon([(1+xshift,1),(3+xshift,1),(6+xshift,4),(3+xshift,7),(1+xshift,7),(4+xshift,4)],fill=1)
+    d.line([(2+xshift,2),(4+xshift,4),(2+xshift,6)],fill=3)
+    arrows.append(tile(a,0,0))
+(R/'src'/'arrow-art.asm').write_text('arrow_art:\n'+''.join('    db '+','.join('$%02x'%v for v in t)+'\n' for t in arrows))

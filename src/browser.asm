@@ -84,13 +84,7 @@ selected:
     ld [item_idx+1],a
     call get_entry
     jp nz,$a88f
-    xor a
-    call attr
-    call strip_title
-    call name_address
-    push hl
-    call $a8b6
-    add sp,2
+    call capture_name
 no_title:
     ld bc,$0200
     jp $a871
@@ -129,16 +123,9 @@ get_entry:
     ld a,e
     or a
     ret
-attr:
-    push af
-    inc sp
-    ld hl,$023c
-    call os_go
-    inc sp
-    ret
 prepare_room:
     ld hl,$c145
-    ld bc,300
+    ld bc,340
     ld d,$0f
 room_floor:
     ld a,d
@@ -183,7 +170,8 @@ cell_done:
 ; Corner bracket map cells and per-cell CGB flips/priority, removed to floor.
 focus:
     call cell_pos
-    dec hl
+    ld de,$ffdf
+    add hl,de
     ld b,$89
     call focus_cell
     inc hl
@@ -192,7 +180,7 @@ focus:
     inc hl
     set 5,b
     call focus_cell
-    ld de,60
+    ld de,124
     add hl,de
     res 5,b
     set 6,b
@@ -219,18 +207,11 @@ focus_attr:
     xor a
     ldh [$4f],a
     ret
-clear_title_buffer:
-    ld hl,$c271
-    ld b,60
-    ld a,$20
-clear_title_loop:
-    ld [hl+],a
-    dec b
-    jr nz,clear_title_loop
-    ret
-
 piece2:
 oam_wait:
+    ldh a,[$40]
+    bit 7,a
+    ret z
     ldh a,[$44]
     cp 144
     jr c,oam_wait
@@ -246,7 +227,7 @@ strip_title:
     bit 4,[hl]
     pop hl
     ret nz
-    ld b,61
+    ld b,224
 strip_scan:
     ld a,[hl+]
     or a
@@ -256,7 +237,7 @@ strip_scan:
     ret
 strip_end:
     ld a,b
-    cp 59
+    cp 222
     ret nc
     dec hl
     dec hl
@@ -265,7 +246,7 @@ strip_end:
     cp $43
     jr nz,strip_b
     ld a,b
-    cp 58
+    cp 221
     ret nc
     dec hl
 strip_b:
@@ -295,10 +276,13 @@ flush:
     or a
     jr z,dirty_flush
 full_flush:
+    call hide_lcd
     call $b81d
     call room_on
     call paint_focus
-    jp avatar_move
+    call draw_arrows
+    call avatar_move
+    jp show_lcd
 dirty_flush:
     call dirty_title
 paint_focus:
@@ -311,6 +295,7 @@ empty_flush:
     push hl
     xor a
     ld [visible],a
+    ld [edge_flags],a
     call init_if_needed
     call clear_title_buffer
     call prepare_room
@@ -319,31 +304,21 @@ empty_flush:
     pop hl
     jr full_flush
 dirty_title:
-    ld hl,$c271
-    ld de,$99e0
-    ld b,3
-footer_row:
+    ld hl,$c299
+    ld de,$9a20
     ld c,20
-footer_cell:
+title_cell:
     call vwait
     ld a,[de]
     cp [hl]
-    jr z,footer_next
+    jr z,title_next
     ld a,[hl]
     ld [de],a
-footer_next:
+title_next:
     inc hl
     inc de
     dec c
-    jr nz,footer_cell
-    ld a,e
-    add 12
-    ld e,a
-    jr nc,footer_more
-    inc d
-footer_more:
-    dec b
-    jr nz,footer_row
+    jr nz,title_cell
     ret
 vwait:
     ldh a,[$41]
@@ -372,6 +347,9 @@ room_on:
     call upload
     ld de,walk_art2
     ld bc,64
+    call upload
+    ld de,arrow_art
+    ld bc,32
     call upload
     ; BG palette 1; OBJ palette 0. Only used in the room.
     ld hl,palettes
@@ -431,37 +409,9 @@ avatar_right_tile:
     ret
 ; Keep original key result and register state. Remove custom graphics before
 ; stock dialog/settings/launch actions, preserving stock OAM-disabled LCD mode.
-room_off:
-    push af
-    push bc
-    push de
-    push hl
-    ldh a,[$4f]
-    inc a
-    jr z,room_off_done
-    ldh a,[$40]
-    and $f9
-    ldh [$40],a
-    call oam_wait
-    xor a
-    ld [$fe00],a
-    ld [$fe04],a
-    ld [active],a
-    ld c,a
-    inc a
-    ldh [$4f],a
-    call attr_grid
-    xor a
-    ldh [$4f],a
-room_off_done:
-    pop hl
-    pop de
-    pop bc
-    pop af
-    ret
 attr_grid:
     ld hl,$9800
-    ld b,15
+    ld b,17
 attr_row:
     ld d,20
 attr_cell:
@@ -681,7 +631,7 @@ walk_down:
     bit 7,a
     jr z,update_player
     ld a,[hl]
-    cp 104
+    cp 120
     jr nc,update_player
     inc [hl]
     inc [hl]
@@ -690,7 +640,7 @@ update_player:
     call hit_test
     ld hl,near_slot
     cp [hl]
-    jp z,world_loop
+    jp z,settled_frame
     ld b,a
     ld a,[hl]
     ld [hl],b
@@ -764,17 +714,17 @@ set_layout:
     sub [hl]
     ld [visible],a
     ld b,3
-    ld c,6
+    ld c,7
     cp 4
     jr c,save_layout
-    ld c,4
+    ld c,5
     jr nz,layout_five
     ld b,2
     jr save_layout
 layout_five:
     cp 7
     jr c,save_layout
-    ld c,2
+    ld c,3
     cp 10
     jr c,save_layout
     ld b,4
@@ -783,13 +733,14 @@ save_layout:
     ld [row_cols],a
     ld a,c
     ld [top_y],a
+    call edge_neighbors
 init_if_needed:
     ld a,[active]
     or a
     ret nz
     ld a,72
     ld [px],a
-    ld a,100
+    ld a,112
     ld [py],a
     ld a,$ff
     ld [near_slot],a
@@ -932,3 +883,217 @@ reset_pose:
     xor a
     ld [anim_tick],a
     ret
+
+piece6:
+; Render/cache only. Bank1 8400..84df is otherwise unused room tile data,
+; never interpreted as code or selected entry records.
+clear_title_buffer:
+    ld hl,$c299
+    ld b,20
+    ld a,$a0
+clear_title_loop:
+    ld [hl+],a
+    dec b
+    jr nz,clear_title_loop
+    xor a
+    ld [name_len],a
+    ld [name_offset],a
+    ld a,60
+    ld [marquee_tick],a
+    ret
+capture_name:
+    call strip_title
+    call name_address
+    ld a,1
+    ldh [$4f],a
+    ld de,$8400
+    ld b,224
+cache_loop:
+    ld a,[hl+]
+    or a
+    jr z,cache_done
+    ld c,a
+    call vwait
+    ld a,c
+    ld [de],a
+    inc de
+    dec b
+    jr nz,cache_loop
+cache_done:
+    ld a,e
+    ld [name_len],a
+    xor a
+    ldh [$4f],a
+    jp marquee_render
+marquee_render:
+    ld a,[name_offset]
+    ld l,a
+    ld h,$84
+    ld b,a
+    ld a,[name_len]
+    sub b
+    ld c,a
+    ld de,$c299
+    ld b,20
+    ld a,1
+    ldh [$4f],a
+marquee_cell:
+    ld a,c
+    or a
+    jr z,marquee_blank
+    call vwait
+    ld a,[hl+]
+    or $80
+    dec c
+    jr marquee_store
+marquee_blank:
+    ld a,$a0
+marquee_store:
+    ld [de],a
+    inc de
+    dec b
+    jr nz,marquee_cell
+    xor a
+    ldh [$4f],a
+    ret
+marquee_step:
+    ld a,[name_len]
+    cp 21
+    ret c
+    ld hl,marquee_tick
+    dec [hl]
+    ret nz
+    ld hl,name_offset
+    sub 20
+    cp [hl]
+    jr z,marquee_reset
+    inc [hl]
+    cp [hl]
+    ld a,8
+    jr nz,marquee_wait
+    ld a,60
+    jr marquee_wait
+marquee_reset:
+    xor a
+    ld [hl],a
+    ld a,60
+marquee_wait:
+    ld [marquee_tick],a
+    call marquee_render
+    jp dirty_title
+; Synchronize LCD disable to VBlank, never visible phase. Full maps and
+; attribute/OAM resets take place hidden, followed by one complete frame.
+hide_lcd:
+    call oam_wait
+    ldh a,[$40]
+    and $7f
+    ldh [$40],a
+    ret
+show_lcd:
+    ldh a,[$40]
+    or $80
+    ldh [$40],a
+    ret
+settled_frame:
+    call marquee_step
+    ld hl,arrow_phase
+    inc [hl]
+    ld a,[hl]
+    and 7
+    jr nz,settled_next
+    call draw_arrows
+settled_next:
+    jp world_loop
+name_len:
+    db 0
+name_offset:
+    db 0
+marquee_tick:
+    db 60
+arrow_phase:
+    db 0
+edge_flags:
+    db 0
+
+room_off:
+    push af
+    push bc
+    push de
+    push hl
+    ldh a,[$4f]
+    inc a
+    jr z,room_off_done
+    call hide_lcd
+    ldh a,[$40]
+    and $f9
+    ldh [$40],a
+    call oam_wait
+    xor a
+    ld [$fe00],a
+    ld [$fe04],a
+    ld [active],a
+    ld c,a
+    inc a
+    ldh [$4f],a
+    call attr_grid
+    xor a
+    ldh [$4f],a
+    call $217a
+    call $09cc
+    call show_lcd
+room_off_done:
+    pop hl
+    pop de
+    pop bc
+    pop af
+    ret
+draw_arrows:
+    ld a,[arrow_phase]
+    and 8
+    ld c,$34
+    jr z,arrow_tile
+    inc c
+arrow_tile:
+    ld a,[edge_flags]
+    bit 0,a
+    jr z,arrow_right
+    ld hl,$9900
+    ld b,$29
+    call focus_cell
+arrow_right:
+    ld a,[edge_flags]
+    bit 1,a
+    ret z
+    ld hl,$9913
+    ld b,9
+    jp focus_cell
+piece7:
+edge_neighbors:
+    ld hl,page_start
+    ld a,[hl+]
+    ld h,[hl]
+    ld l,a
+    or h
+    ld b,0
+    jr z,edge_check_right
+    inc b
+edge_check_right:
+    ld de,12
+    add hl,de
+    ld d,h
+    ld e,l
+    ld hl,$bc8c
+    ld a,e
+    sub [hl]
+    inc hl
+    ld a,d
+    sbc [hl]
+    jr nc,edge_flags_done
+    set 1,b
+edge_flags_done:
+    ld a,b
+    ld [edge_flags],a
+    ret
+arrow_art:
+    db $00,$00,$70,$00,$38,$20,$1c,$10,$0e,$08,$1c,$10,$38,$20,$70,$00
+    db $00,$00,$38,$00,$1c,$10,$0e,$08,$07,$04,$0e,$08,$1c,$10,$38,$00

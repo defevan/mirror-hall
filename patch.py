@@ -16,7 +16,7 @@ OFFSET=lambda address:0x8000+address-0xa000
 def build(stock):
     if len(stock)!=81920 or hashlib.sha256(stock).hexdigest()!=STOCK:raise ValueError('Not exact Krikzz GB X-series OS v1.06; aborting.')
     source=(ROOT/'src'/'browser.asm').read_text()
-    a,rest=source.split('piece2:');b,rest=rest.split('piece3:');c,rest=rest.split('piece4:');d,e=rest.split('piece5:')
+    a,rest=source.split('piece2:');b,rest=rest.split('piece3:');c,rest=rest.split('piece4:');d,rest=rest.split('piece5:');e,rest=rest.split('piece6:');f,g=rest.split('piece7:')
     import re
     labels={n:ORIGIN for n in re.findall(r'^(\w+):',source,re.M)}
     for _ in range(4):
@@ -25,8 +25,10 @@ def build(stock):
         code3,three=assemble(c,0xa08a,labels);labels.update(three)
         code4,four=assemble(d,0xa503,labels);labels.update(four)
         code5,five=assemble(e,0xa616,labels);labels.update(five)
-    print('layout bytes',len(code1),'/377,',len(code2),'/675,',len(code3),'/525,',len(code4),'/272,',len(code5),'/97')
-    if len(code1)>377 or len(code2)>LIMIT-ORIGIN or len(code3)>0xa297-0xa08a or len(code4)>0xa613-0xa503 or len(code5)>0xa677-0xa616:raise ValueError('Overlay scratch too small')
+        code6,six=assemble(f,0xa894,labels);labels.update(six)
+        code7,seven=assemble(g,0xa682,labels);labels.update(seven)
+    print('layout bytes',len(code1),'/377,',len(code2),'/675,',len(code3),'/525,',len(code4),'/272,',len(code5),'/97,',len(code6),'/294,',len(code7),'/88')
+    if len(code1)>377 or len(code2)>LIMIT-ORIGIN or len(code3)>0xa297-0xa08a or len(code4)>0xa613-0xa503 or len(code5)>0xa677-0xa616 or len(code6)>0xa9ba-0xa894 or len(code7)>0xa6da-0xa682:raise ValueError('Overlay scratch too small')
     if labels['glyphs']+256 != ORIGIN+len(code2):raise ValueError('Art size/bounds mismatch')
     if stock[OFFSET(ORIGIN):OFFSET(LIMIT)]!=bytes([255])*(LIMIT-ORIGIN):raise ValueError('Browser scratch not blank')
     region=[];d=bytearray(stock)
@@ -46,6 +48,14 @@ def build(stock):
     for start,end,data in ((0xa500,0xa613,code4),(0xa613,0xa677,code5)):
         old=stock[OFFSET(start):OFFSET(end)]
         write(start,old,(bytes.fromhex('c377a6')+data).ljust(len(old),b'\x00'),'obsolete page header/footer drawing replaced by jump and licensed actor art')
+    # The former empty message is replaced by the same native room; keep the
+    # original empty flush setup at A6DA. Former A894..A9B9 page strings and
+    # 60-character multiline title routine are now replaced by our cached
+    # one-row marquee. Their only references were in replaced presentation.
+    old7=stock[OFFSET(0xa67f):OFFSET(0xa6da)]
+    write(0xa67f,old7,(bytes.fromhex('c3daa6')+code7).ljust(len(old7),b'\x00'),'obsolete empty-room presentation bypass and visual helpers')
+    old6=stock[OFFSET(0xa894):OFFSET(0xa9ba)]
+    write(0xa894,old6,code6.ljust(len(old6),b'\x00'),'old page strings and multiline title presentation replaced by one-line title/transition helpers')
     write(ORIGIN,bytes([255])*len(code2),code2,'render-only helpers, art, metadata scratch in blank browser overlay')
     if len(stock)!=len(d):raise ValueError('Unexpected generated format')
     # Known v1.06 palette table, independently documented by orangeglo's
