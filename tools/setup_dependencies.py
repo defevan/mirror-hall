@@ -1,17 +1,42 @@
 #!/usr/bin/env python3
 """Extract reviewed GPL tool sources from exact upstream Git commits.
 
-Use an existing trusted clone with --reference, or fetch exact pins into
-a disposable private Git object store. Never vendor either dependency.
+Use an existing trusted clone with --reference, or fetch only the exact
+reviewed source and notices over HTTPS. Never vendor either dependency.
 """
 import argparse
 import hashlib
 from pathlib import Path
 import subprocess
 import tempfile
+import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 URL = "https://github.com/ValadAmoleo/Amoleo-OS.git"
+RAW = "https://raw.githubusercontent.com/ValadAmoleo/Amoleo-OS"
+MAX_BYTES = 1024 * 1024
+NOTICES = {
+    "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "NOTICE.md": "a2780fe0754acbef7cee1c3a014f40adb9a37e3c18c47e53b7cf3a250427621b",
+}
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        raise ValueError("Unexpected redirect from pinned source URL")
+
+
+def fetch(commit, name):
+    url = f"{RAW}/{commit}/{name}"
+    opener = urllib.request.build_opener(NoRedirect())
+    with opener.open(url, timeout=20) as response:
+        if response.geturl() != url:
+            raise ValueError("Unexpected source URL")
+        data = response.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise ValueError("Pinned source file too large")
+    return data
+
 PINS = {
     "upstream": (
         "38e6ab3a4a6a0083f040b3fd375ae54ac56dd283",
@@ -39,18 +64,16 @@ def git(repo, *args):
 
 
 def extract(repo, destination, commit, files):
-    if git(repo, "rev-parse", commit + "^{commit}").decode().strip() != commit:
+    if repo is not None and git(repo, "rev-parse", commit + "^{commit}").decode().strip() != commit:
         raise ValueError("Incorrect dependency commit")
     if destination.exists() or destination.is_symlink():
         raise FileExistsError("Refusing to overwrite existing dependency directory")
     contents = {}
-    for name, digest in files.items():
-        data = git(repo, "show", f"{commit}:{name}")
+    for name, digest in {**files, **NOTICES}.items():
+        data = git(repo, "show", f"{commit}:{name}") if repo is not None else fetch(commit, name)
         if hashlib.sha256(data).hexdigest() != digest:
             raise ValueError(f"Unexpected dependency checksum: {name}")
         contents[name] = data
-    for name in ("LICENSE", "NOTICE.md"):
-        contents[name] = git(repo, "show", f"{commit}:{name}")
     with tempfile.TemporaryDirectory(prefix=".dependency-", dir=ROOT) as tmp:
         stage = Path(tmp) / "tree"
         stage.mkdir(mode=0o700)
@@ -66,15 +89,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference", type=Path, help="existing trusted upstream Git clone")
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="mirror-hall-dependencies-") as tmp:
-        repo = args.reference.resolve() if args.reference else Path(tmp)
-        if not args.reference:
-            subprocess.run(["git", "init", "--bare", str(repo)], check=True)
-            for commit, _ in PINS.values():
-                subprocess.run(["git", "-C", str(repo), "fetch", "--depth=1", URL, commit], check=True)
-        for name, (commit, files) in PINS.items():
-            extract(repo, ROOT / name, commit, files)
-            print(f"Verified pinned {name}: {commit}")
+    repo = args.reference.resolve() if args.reference else None
+    for name in PINS:
+        target = ROOT / name
+        if target.exists() or target.is_symlink():
+            raise FileExistsError("Refusing to overwrite existing dependency directory")
+    for name, (commit, files) in PINS.items():
+        extract(repo, ROOT / name, commit, files)
+        print(f"Verified pinned {name}: {commit}")
 
 
 if __name__ == "__main__":

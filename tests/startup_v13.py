@@ -25,15 +25,15 @@ def start(r):
  assert not c.dropped and not c.writes and not c.reads
  c.wait(20000)
  return c
-v11,v12=start(old),start(new)
-assert v11.text()[1]=='OS init...' and not any(v12.text())
-assert v11.pal==v12.pal
-assert v11.vram[0][:0x1800]==v12.vram[0][:0x1800] and v11.vram[1]==v12.vram[1]
-img=v12.picture();color=(26*255//31,26*255//31,22*255//31)
+v11,v13=start(old),start(new)
+assert v11.text()[1]=='OS init...' and not any(v13.text())
+assert v11.pal==v13.pal
+assert v11.vram[0][:0x1800]==v13.vram[0][:0x1800] and v11.vram[1]==v13.vram[1]
+img=v13.picture();color=(26*255//31,26*255//31,22*255//31)
 assert set(img.getdata())=={color}
 assert set(v11.picture().getdata())=={color,(32,57,65)}
-v11.picture().resize((640,576),Image.Resampling.NEAREST).save(R/'private/preview/v12-before-4x.png')
-img.resize((640,576),Image.Resampling.NEAREST).save(R/'private/preview/v12-blank-init-4x.png')
+v11.picture().resize((640,576),Image.Resampling.NEAREST).save(R/'private/preview/v13-before-4x.png')
+img.resize((640,576),Image.Resampling.NEAREST).save(R/'private/preview/v13-blank-init-4x.png')
 print('PASS actual startup display before hardware init is blank 160x144 exact floor tan',color,'LCD on; no dropped writes')
 # Inject an init result at the original branch, then run the unmodified
 # error overlay dispatch and renderer. Assert exact same messages/pixels,
@@ -48,5 +48,5 @@ for error in (1,0x0d,0x35,0xf0):
   assert not c.dropped and not c.writes
  assert a.text()==b.text() and a.picture().tobytes()==b.picture().tobytes()
  assert any('ERROR' in t or 'WARNING' in t for t in b.text())
- if error==0xf0:b.picture().resize((640,576),Image.Resampling.NEAREST).save(R/'private/preview/v12-fat-error-4x.png')
+ if error==0xf0:b.picture().resize((640,576),Image.Resampling.NEAREST).save(R/'private/preview/v13-fat-error-4x.png')
  print('PASS exact unchanged actual stock message and pixels for synthetic init result',hex(error),[x for x in b.text() if x])

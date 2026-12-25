@@ -1,6 +1,6 @@
 """Native art verification: actual VRAM and OAM rendering with unobstructed Back."""
 from pathlib import Path
-p=Path(__file__).with_name('check_v12.py');scope={'__file__':str(p.resolve())}
+p=Path(__file__).with_name('check_v13.py');scope={'__file__':str(p.resolve())}
 exec(compile(p.read_text().split("one={'Cave Noire.gb'")[0],str(p),'exec'),scope)
 capture=scope['capture'];check=scope['check_world'];R=scope['R'];A=scope['A'];UP=scope['UP'];LEFT=scope['LEFT'];RIGHT=scope['RIGHT'];DOWN=scope['DOWN'];Image=scope['Image'];rom=scope['rom'];lab=scope['lab'];OFFSET=scope['OFFSET']
 from rebuild_reference import rebuild_v11
@@ -8,12 +8,12 @@ v11,oldlab=rebuild_v11(R)
 (R/"private/preview").mkdir(mode=0o700,parents=True,exist_ok=True)
 for label,n in [('glyphs',272),('walk_art1',256),('walk_art2',64),('arrow_art',48)]:
  a,b=OFFSET(oldlab[label]),OFFSET(lab[label]);assert v11[a:a+n]==rom[b:b+n],label
-print('PASS V12 native artwork all tile data unchanged from V11')
+print('PASS V13 native artwork all tile data unchanged from V11')
 # Empty child with the avatar clearly away from the return portal, followed
 # by actually approaching it with visible selection and actor overlap.
 c=check(capture({'Empty':{}},[UP]*20+[0,A,0]+[LEFT]*20+[0]),'unoccupied Back art')
 assert c.hist[-1]['depth']==1 and c.hist[-1]['near']==255 and c.hist[-1]['x']<40
-c.wait(20000);img=c.picture();img.resize((640,576),Image.Resampling.NEAREST).save(R/'private/preview/v12-back-unoccupied-4x.png')
+c.wait(20000);img=c.picture();img.resize((640,576),Image.Resampling.NEAREST).save(R/'private/preview/v13-back-unoccupied-4x.png')
 # All 3x3 tiles use the same native BG palette and bank. The center tile's
 # border glass matches the adjacent native blue glass, with no tan inset.
 assert c.hist[-1]['attrs'][13*32+8+33]==9
@@ -30,10 +30,10 @@ print('PASS actual portal center shares adjacent glass; no square inset; clean n
 # same room, actual arrow-facing return, sprite and brackets visible.
 f=check(capture({'Empty':{}},[UP]*20+[0,A,0]+[DOWN]*3+[0]),'Back selected with avatar overlap')
 assert f.hist[-1]['near']==254 and f.hist[-1]['title']==['Back']
-f.wait(20000);f.picture().resize((640,576),Image.Resampling.NEAREST).save(R/'private/preview/v12-back-selected-4x.png')
+f.wait(20000);f.picture().resize((640,576),Image.Resampling.NEAREST).save(R/'private/preview/v13-back-selected-4x.png')
 # Arrow phases unchanged shape and slower timing; teal center is darker than warm edge.
 a=check(capture({f'Game{i:02d}.gb':b'' for i in range(15)},[0]*16),'native thicker arrow with darker spine')
-a.wait(20000);arrow=a.picture();arrow.resize((640,576),Image.Resampling.NEAREST).save(R/'private/preview/v12-arrow-4x.png')
+a.wait(20000);arrow=a.picture();arrow.resize((640,576),Image.Resampling.NEAREST).save(R/'private/preview/v13-arrow-4x.png')
 assert set(arrow.crop((152,64,160,72)).getdata())=={rgb(0),rgb(2),rgb(3)}
 assert sum(rgb(2))<sum(rgb(3))<sum(rgb(0))
 print('PASS actual arrow pixels use darker teal spine, warm edges, unchanged floor')

@@ -1,4 +1,4 @@
-"""Actual v12 stock-browser/raw-JOYP timing simulator; synthetic FAT32 only."""
+"""Actual v13 stock-browser/raw-JOYP timing simulator; synthetic FAT32 only."""
 from pathlib import Path
 import sys,hashlib,json
 from PIL import Image, ImageDraw, ImageFont
@@ -18,11 +18,11 @@ assert stock[:0xa7d]==rom[:0xa7d] and rom[0xa7d]==0 and stock[0xa7e:0x1fa4]==rom
 for a,b in ((0xa000,0xa08a),(0xa297,0xa4b1),(0xa677,0xa67f),(0xa88f,0xa894),(0xa9ba,0xb95d)):
  assert stock[OFFSET(a):OFFSET(b)]==rom[OFFSET(a):OFFSET(b)],(hex(a),hex(b))
 assert rom[OFFSET(0xa4b1):OFFSET(0xa4b4)]==bytes.fromhex('c377a6')
-assert hashlib.sha256(rom).hexdigest()=='6b7bed95d051e30ecef1aece89139fe93c7c05f07fcff05d546f1cabc9c5705c'
+assert hashlib.sha256(rom).hexdigest()=='49341ee59e25446c275bb6b7826f41fbe6dd3d151fe53a560c97516fdce9bd54'
 try:build(stock[:-1]+bytes([stock[-1]^1]))
 except ValueError:pass
 else:raise AssertionError('different stock accepted')
-print('PASS exact stock hash, fail closed, original stock actions/directory/loader regions byte-identical; exact V12 output hash')
+print('PASS exact stock hash, fail closed, original stock actions/directory/loader regions byte-identical; exact V13 output hash')
 class Done(Exception):pass
 class Capture(Console):
  def __init__(self,r,tree,raw,keys=(),initial_index=None,swap=False):
@@ -57,7 +57,7 @@ class Capture(Console):
   if self.phase=='masked' and all(line and line[-1][:16]==b'\x5a\x5b'*8 for line in self.last):
    self.tanframes+=1
  def state(self):
-  return dict(x=self.mem[lab['px']],y=self.mem[lab['py']],near=self.mem[lab['near_slot']],selected=self.word(0xbc84),depth=self.word(0xbc86),count=self.word(0xbc8c),base=self.word(lab['page_start']),visible=self.mem[lab['visible']],trace=tuple(self.trace),reads=len(self.reads)-self.nr,title=self.text()[17:18],name_len=self.mem[lab['name_len']],offset=self.mem[lab['name_offset']],tick=self.mem[lab['marquee_tick']],cache=bytes(self.vram[1][0x400:0x400+self.mem[lab['name_len']]]),clock=self.passed*114+self.beat,map=bytes(self.vram[0][0x1800:0x1c00]),attrs=bytes(self.vram[1][0x1800:0x1c00]),oam=bytes(self.mem[0xfe00:0xfe18]),lcdc=self.mem[0xff40])
+  return dict(x=self.mem[lab['px']],y=self.mem[lab['py']],near=self.mem[lab['near_slot']],selected=self.word(0xbc84),depth=self.word(0xbc86),directory=(self.word(0xbc88),self.word(0xbc8a)),count=self.word(0xbc8c),base=self.word(lab['page_start']),visible=self.mem[lab['visible']],trace=tuple(self.trace),reads=len(self.reads)-self.nr,title=self.text()[17:18],name_len=self.mem[lab['name_len']],offset=self.mem[lab['name_offset']],tick=self.mem[lab['marquee_tick']],cache=bytes(self.vram[1][0x400:0x400+self.mem[lab['name_len']]]),clock=self.passed*114+self.beat,map=bytes(self.vram[0][0x1800:0x1c00]),attrs=bytes(self.vram[1][0x1800:0x1c00]),oam=bytes(self.mem[0xfe00:0xfe18]),lcdc=self.mem[0xff40])
  def text(self):
   t=super().text()
   if self.mem[0xff40]&2==0:
@@ -182,7 +182,7 @@ def check_world(c,desc):
    prev=c.hist[i-1];n=h['trace']
    if same_room(prev,h):
     # After first frame in room, idle or movement refreshes bounded proximity.
-    # Returning from dialogs intentionally respawns and redraws.
+    # Returning from dialogs redraws without changing player coordinates.
     if n[0]<480:
      assert h['near']==expect_near(h),(desc,'missed nearby portal',h['x'],h['y'])
      assert abs(h['x']-prev['x'])<=2 and abs(h['y']-prev['y'])<=2,(desc,'selection snap')
@@ -341,5 +341,5 @@ print('PASS native all six original poses, actual OAM flip, VRAM bank0 font unch
 dest=R/'private/preview'
 dest.mkdir(mode=0o700,parents=True,exist_ok=True)
 for name,t,raw in [('open',one,[]),('near',one,[UP]*20),('walk',tree,[RIGHT]*8),('centered-three',{f'Game {i}.gb':b'' for i in range(3)},[0]),('centered-four',{f'Game {i}.gb':b'' for i in range(4)},[0]),('edge-exit',tree,[0]*16),('long-title',longtree,[UP]*20+[0]*100),('child-return',nested,[UP]*20+[0,A,0]+[DOWN]*3+[0]),('child-full',{'Room':{f'Game{i:02d}.gb':b'' for i in range(12)}},[UP]*20+[0,A,0])]:
- x=capture(t,raw);x.wait(20000);im=x.picture();im.save(dest/f'v12-{name}.png');im.resize((640,576),Image.Resampling.NEAREST).save(dest/f'v12-{name}-4x.png')
+ x=capture(t,raw);x.wait(20000);im=x.picture();im.save(dest/f'v13-{name}.png');im.resize((640,576),Image.Resampling.NEAREST).save(dest/f'v13-{name}-4x.png')
 print('ALL PASS — native source execution and synthetic hardware timing; physical hardware still untested.')

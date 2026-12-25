@@ -1,4 +1,4 @@
-"""Rebuild exact historical V11 from tracked Git sources, never old private ROMs."""
+"""Rebuild exact historical V11/V12 from tracked Git sources, never old private ROMs."""
 import hashlib
 import json
 from pathlib import Path
@@ -10,13 +10,13 @@ COMMIT = "2d2f008e7b7e947c4804bf9423940c41efa2393c"
 SHA256 = "76caf8f3b019100496973f859502ff73429190dc9d4714583a3a3f504c66dc76"
 
 
-def rebuild_v11(root):
+def rebuild(root,commit,sha256):
     root=Path(root).resolve()
-    with tempfile.TemporaryDirectory(prefix="v11-source-", dir=root/"private") as tmp:
+    with tempfile.TemporaryDirectory(prefix="reference-source-", dir=root/"private") as tmp:
         baseline=Path(tmp)
         (baseline/"src").mkdir()
         for name in ("patch.py","src/browser.asm"):
-            data=subprocess.check_output(["git","-C",str(root),"show",f"{COMMIT}:{name}"])
+            data=subprocess.check_output(["git","-C",str(root),"show",f"{commit}:{name}"])
             (baseline/name).write_bytes(data)
         # Only existing pinned GPL assembler sources, not a vendor binary.
         (baseline/"upstream").symlink_to(root/"upstream",target_is_directory=True)
@@ -30,5 +30,14 @@ def rebuild_v11(root):
             str(root/"private/original/GBCOS.BIN")],cwd=baseline,check=True)
         rom=(baseline/"reference.bin").read_bytes()
         labels=json.loads((baseline/"labels.json").read_text())
-        assert hashlib.sha256(rom).hexdigest()==SHA256
+        assert hashlib.sha256(rom).hexdigest()==sha256
         return rom,labels
+
+
+def rebuild_v11(root):
+    return rebuild(root, COMMIT, SHA256)
+
+
+def rebuild_v12(root):
+    return rebuild(root, "5b4a656c0aace75637767f1301a13cffe925b942",
+                   "6b7bed95d051e30ecef1aece89139fe93c7c05f07fcff05d546f1cabc9c5705c")

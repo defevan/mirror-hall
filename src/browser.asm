@@ -558,10 +558,9 @@ frame_input:
     jr z,room_action
     ld a,b
     and 3
-    cp 1
-    jr z,swap_actions
+    dec a
     cp 2
-    jr nz,room_action
+    jr nc,room_action
 swap_actions:
     ld a,b
     xor 3
@@ -579,6 +578,10 @@ action_ok:
     ld a,b
     or a
     jr z,walk
+    ; HL still points to prev_buttons. Consume any held action key after
+    ; the stock dialog returns; require an actual release before another
+    ; browser action. Prevent a held cancel B from leaving the folder.
+    ld [hl],$0f
     ld hl,sp+0
     ld [hl],a
     call room_off

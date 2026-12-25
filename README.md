@@ -1,200 +1,166 @@
 # Mirror Hall
 
-A native pixel-art portal-world ROM browser for the EverDrive-GB X7,
-inspired by walking through game worlds rather than navigating a list.
-This is a source-only local patch, not a replacement firmware or an
-official Krikzz product. **Current candidate: V12 (prior versions preserved in Git history).**
+A native pixel-art portal-world ROM browser for the EverDrive-GB X7.
+Walk through a hall of mirrors to choose games and folders instead of
+navigating a list.
 
-Target: genuine EverDrive-GB X7 Model 17 Rev.E, OS 1.06, FPGA 07, on
-Game Boy Color. It replaces the browser presentation and direction
-input loop while preserving the stock file enumeration, action dispatcher,
-game loader, saves, RTC, in-game menu, and other overlays. Exact stock
-input and bounds are enforced. No proprietary OS or ROM binaries are
-included.
+**V13 is an experimental, source-only local patch.** It is not firmware,
+not a standalone OS, and not an official Krikzz product. This repository
+does not distribute original or modified proprietary OS files.
 
-## V12 refinements
+**Supported target:** genuine EverDrive-GB X7 Model 17 Rev.E, OS 1.06,
+FPGA 07, on Game Boy Color. Other revisions, cartridge clones and DMG are
+not supported by this patch.
 
-- The removable SD OS cosmetic initialization label is now blank. Only
-  the first data byte of the unique label changes to NUL; all startup
-  instructions, hardware/SD/FAT/save/RTC setup and error paths are
-  unchanged. The simulated display before the hardware initializer is a
-  uniform tan screen with LCD on. Cartridge firmware's earlier loading
-  display remains untouched.
-- Back is visible and selectable only on the first segment of child
-  rooms (including empty/nested children). Walk left to return there;
-  B still works anywhere in a child. The actual neighbor flag governs
-  left-edge movement, avoiding stale backing index behavior in empty
-  child rooms. No stock item counts, file metadata or loader changes.
+## What it does
 
-All V11 art remains identical.
-
-## V11 visual refinements
-
-- Back mirror now uses a crisp left-pointing arrow with a warm highlight
-  on continuous blue glass instead of a tan square inset.
-- Thick edge chevrons retain the gentle 1px bounce and warm outline but
-  have a darker teal spine.
-
-Only 29 bytes within three original 8×8 art tiles differ from V10.
-Executable code, palette, loader, movement and startup are unchanged.
-
-## V10 refinements
-
-- **Tan transitions:** keep LCD enabled and apply a uniform floor-tan
-  palette mask in early VBlank before rebuilding or clearing a room.
-  Restore the proper palette in early VBlank after the completed draw;
-  a short tan screen is intentional instead of the LCD-off white flash.
-- **Return portals:** child rooms spawn the traveler beside a distinct
-  Back portal at the bottom center. Approach it and press A to
-  return through the original B dispatcher; B remains compatible.
-  Returning places the traveler beside the original parent portal and
-  restores the selected directory index. Root rooms have no Back portal.
-- **Muted thick chevrons:** tan/olive 1px bounce every 16 frames, only
-  where an adjacent map segment exists.
-
-The first segment of child and empty rooms retains the Back portal
-without changing stock item counts or metadata. V9 normalized movement,
-transparent focus cursor, directional animation and compact title marquee
-remain intact. V10 was confirmed on the owner’s hardware.
-
-## Controls
-
-- Walk with the directional pad. Hold any direction for independent 2px
-  movement per new video frame; the traveler animates with original
-  directional poses.
-- Walk near a mirror to reveal its name and four corner highlights.
-  A opens the nearby item through stock dispatch. A in open floor does
-  nothing. B returns through the hierarchy. Select and Start retain
-  stock settings/last-game handling, including stock A/B inversion.
-- At a room edge, walk into the adjacent screen. The layout centers one
-  to twelve entries, preserves order and supports indices above 255.
-  It is a discrete screen transition, not a continuously scrolling map.
-- Exact GB/GBC suffixes are hidden only in the display copy; stored paths
-  and actual selected IDs are unchanged.
+- Free walking at 2px/frame axially, normalized diagonal speed, and six
+  directional walk poses. Approach a mirror for a transparent focus
+  cursor and title; A near it opens the original game/folder action.
+  A in open floor does nothing.
+- Centered layouts with up to twelve regular entries per segment.
+  Walk through an available screen edge to reach adjacent entries.
+  A dedicated Back mirror exists only in the first child-room segment;
+  B remains a compatible fallback from any child room.
+- Long titles scroll in a compact name strip. GB/GBC suffixes are hidden
+  in the display copy only. The actual stock file paths, selection IDs,
+  A/B inversion, Select and Start behavior are retained.
+- Quiet tan room transitions, with LCD enabled. The removable OS's
+  cosmetic initialization text is blanked; startup instructions and
+  error messages remain unchanged. Earlier cartridge firmware output
+  is not controlled by this patch.
+- **V13:** held action buttons are latched on stock menu handoff. Canceling
+  the stock Game Menu with B no longer becomes a second browser Back
+  action. Position/selection/room are retained; releasing and pressing
+  B again still goes back. A new focus can briefly settle after redraw.
 
 ## Build locally
 
-Python 3.13 and Pillow 12.3.0 were used for V12. Set up a local virtual
-environment and install the pinned dependency:
+Install Git and Python 3.13 (tested with Pillow 12.3.0 on Linux).
+Use a complete Git clone, not a shallow clone or downloaded source ZIP,
+because two tests rebuild exact earlier source revisions from Git history.
 
 ```sh
+git clone https://github.com/defevan/mirror-hall.git
+cd mirror-hall
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements.txt
 python tools/setup_dependencies.py
 ```
 
-The setup script fetches **exact pinned** GPL-licensed upstream tool
-sources from [Amoleo-OS](https://github.com/ValadAmoleo/Amoleo-OS);
-it checks the individual file digests before extracting only the tool
-dependencies and original license/notice files into ignored local
-directories. For an existing trusted clone containing both commits:
+The dependency script fetches **only the reviewed files** at exact
+upstream commit URLs, verifies each SHA-256 (including license and
+notice files), refuses redirects and existing dependency directories,
+and extracts into ignored local directories. It does not clone the
+upstream project or download any of its unrelated assets or binaries.
 
-```sh
-python tools/setup_dependencies.py --reference /path/to/Amoleo-OS
-```
-
-No upstream project binaries are vendored. The assembler pin is
-`38e6ab3a4a6a0083f040b3fd375ae54ac56dd283`, timing simulator pin
-`b44b3910d4391ada9d805c3289b670e725481216`. They are not automatically
-upgraded. The private/local tool dirs can be independently deleted after
-review and recreated by the setup script; it refuses to overwrite them.
+The [Amoleo-OS](https://github.com/ValadAmoleo/Amoleo-OS) assembler pin
+is `38e6ab3a4a6a0083f040b3fd375ae54ac56dd283`, and its timing-simulator
+pin is `b44b3910d4391ada9d805c3289b670e725481216`. For an existing
+trusted upstream Git clone containing both commits, use
+`python tools/setup_dependencies.py --reference /path/to/Amoleo-OS`.
+Both routes preserve the upstream notices and verify identical files.
 
 Supply a **lawfully obtained, owner-provided stock OS file** from your
-own supported cartridge. Create the owner-only directory with `install -d -m 700 private private/original`,
-then copy it to `private/original/GBCOS.BIN` in this checkout. Never commit
-the input. Supported exact SHA-256:
+own supported cartridge. The patch does not download it.
 
+```sh
+install -d -m 700 private private/original
+# Manually copy your own stock GBCOS.BIN to private/original/GBCOS.BIN.
+sha256sum private/original/GBCOS.BIN
+```
+
+Exact supported SHA-256 (81,920 bytes):
 ```text
 c61824768584b01f7fabe290eccc5dd9e10d78c49cc948a9addba1fb86204635
 ```
 
-Size: 81,920 bytes. No other revision is accepted, and this project does
-not download stock OS files.
+No other input is accepted. Then build and test:
 
 ```sh
 python src/make_art.py
 python patch.py
-python tests/check_v12.py
-python tests/extra_v12.py
-python tests/art_v12.py
-python tests/startup_v12.py
+python tests/check_v13.py
+python tests/extra_v13.py
+python tests/art_v13.py
+python tests/startup_v13.py
+python tests/cancel_v13.py
 ```
 
-The art generator regenerates the tile source from the included licensed
-sprite strip and original procedural floor/mirror art. Matching
-bytes are embedded in the V12 browser assembly. The patcher writes only
-the local ignored file `private/test-card/GBCSYS/GBCOS.BIN`; expected
-V12 SHA-256:
+The output is local only: `private/test-card/GBCSYS/GBCOS.BIN`.
+Expected V13 SHA-256 (81,920 bytes):
 
 ```text
-6b7bed95d051e30ecef1aece89139fe93c7c05f07fcff05d546f1cabc9c5705c
+49341ee59e25446c275bb6b7826f41fbe6dd3d151fe53a560c97516fdce9bd54
 ```
 
-Keep the entire `private/` directory off Git. The build never requires
-a connected SD card or real game ROM, and does not write to a
-cartridge. Tests use synthetic FAT32 directories and blank dummy game
-files in memory, stop before entering a game, and generate ignored local
-preview images. Failures abort rather than attempting another OS version.
+Keep `private/` out of Git. Art regeneration produces the tile source
+also embedded in the assembly. Tests use synthetic FAT32 and generated
+metadata fixtures in memory, stop before executing a game, and create
+only ignored local previews. No real game ROM or card is required.
 
-### Optional hardware trial
+## Try it on hardware (optional, at your own risk)
 
-Only on a separately backed-up spare SD card and compatible hardware,
-replace **only** `GBCSYS/GBCOS.BIN` with the locally generated file;
-do not flash firmware or change saves. Preserve the stock original and
-full card backup. Test free movement, nearby A, directory return,
-map edge, settings and a disposable game save/power cycle. Revert to
-stock if anything is unexpected. The preserved stock loader and
-simulation tests are not a guarantee of every hardware/save/RTC behavior.
+1. Confirm the exact model, OS version, FPGA and Game Boy Color above.
+   Back up the **entire** spare SD card, including saves and original
+   `GBCSYS/GBCOS.BIN`. Keep your known-good stock file separately.
+2. On the spare card only, replace **only** `GBCSYS/GBCOS.BIN` with the
+   verified local output. Do not flash firmware, change FPGA contents,
+   edit saves, copy output into a public release, or use your main card
+   for the initial trial. Safely eject the card.
+3. Cold power-on. Check navigation, child and later-room return behavior,
+   B cancel/release/repress, settings, and title/arrow rendering on your
+   actual display. Test a disposable game's save and power cycle before
+   using existing saves. Power off and restore the known-good file/card
+   if anything behaves unexpectedly.
 
-## Verification and scope
+No guarantee of every hardware, IPS, save, RTC or save-state behavior.
+Earlier builds were tested by the owner; V13's final regression is
+simulated and its physical hardware verification is pending.
 
-Exact stock SHA and byte-range guards reject incompatible input. V10
-reclaims obsolete stock browser presentation/page-count computations
-at A4B1–A676, A67F–A6F7 and A871–A88E. The original action dispatcher,
-directory/index computations, stock count branch, stack epilogue,
-actual loader/save/RTC/in-game routines remain unchanged; no firmware
-or validation modifications. The virtual Back portal uses stock B
-dispatch respecting button inversion, never a synthetic file entry.
+## Verification and technical limits
 
-Core, extra and art suites verify 2,902 primary, 597 extra and
-90 additional frame samples (3,589 total):
-all layouts 1–12, empty/nested/multi-segment rooms, actual selected
-index 272 parent restoration and stock launch metadata/stack, logical
-A/B inversion and fallback, six poses, normalized diagonal motion,
-marquee, OAM cursor priority, arrow phases and edge transitions. Every
-palette mask/reveal write occurs in VBlank; no LCD disable observed.
-Actual destination map completes before reveal; uniform tan frames
-are verified. No dropped VRAM/OAM timing or SD writes; unchanged
-proximity movement causes no room redraw or SD reads.
+The exact stock SHA-256 and audited byte ranges fail closed. Original
+action dispatcher, directory/index computations, loader/save/RTC/in-game
+routines and all initialization instructions are unchanged. A single
+cosmetic startup data byte outside the browser overlay and documented
+palette data are allowed; no firmware, authentication or validation
+modifications. This is original browser presentation/action glue using
+stock interfaces, not a distributed vendor disassembly.
 
-The exact V12 binary hash and mutated input rejection are verified.
-The art/startup suites rebuild V11 from its tracked signed Git commit
-(a complete clone is required), verify exact V11 hash, compare all four
-art blocks byte-for-byte and prove only one cosmetic data byte differs
-outside the browser overlay. Startup display execution runs only to
-the actual hardware-init call; four synthetic init result codes
-compare real stock warning/error text and pixels exactly. Hardware
-initialization and actual physical error detection are not simulated.
-Earlier versions were tested by the owner; V12 awaits a physical test. No hardware
-was accessed during repository preparation. Reports and preview images
-are local, not part of the source release.
+All five suites passed: **4,064 asserted timing samples** (2,902 core,
+597 extra, 90 art, 475 cancellation), plus exact startup and four
+synthetic result-code error/warning render comparisons. The tests
+rebuild pinned V11/V12 from signed source history (no old binary
+dependencies), verify exact source and output hashes, unchanged art,
+no later-room hidden Back action, actual parent index 272 restoration,
+normalized movement, cursor overlap/priority, completed tan reveal,
+stock menu cancellation and exact loader handoff after a fresh action.
+The cancellation fixture is metadata only; it is not an executable
+game. No dropped timing writes or SD writes were observed in those
+simulated traces. Hardware and actual initialization error detection are
+not simulated. The source retains existing loader behavior, not a
+guarantee against data loss.
 
 ## License and attribution
 
-The Mirror Hall implementation uses GPL-3.0 (see [LICENSE](LICENSE)),
-consistent with the pinned GPL tool references; their copyright/license
-and notice files are preserved on extraction. The included six-pose
-sprite strip derives from **Hooded_Figure_animated.png by GumpyFunction**
-from [GB Studio Community Assets](https://github.com/DeerTears/GB-Studio-Community-Assets/blob/master/Sprites/Animated/README.md).
-Original MIT copyright/license and attribution are included in
-[assets/LICENSE-community.txt](assets/LICENSE-community.txt) and
-[assets/NOTICE](assets/NOTICE). The strip is recolored into the native
-three-opaque-color sprite palette; mirror/floor artwork is original.
+Mirror Hall's original source, build and test code is offered under the
+[GNU General Public License version 3](LICENSE). This license applies
+to the original implementation, not the vendor OS or the user's patched
+binary. Upstream GPL-3.0-or-later source/tools and notices retain their
+original terms and are fetched independently from exact pinned commits.
 
-This project does not grant rights to proprietary vendor software,
-games, trademarks or other third-party material. Original/patched stock
-OS, proprietary disassembly, commercial games, save data, output
-binaries and private machine artifacts must never be committed or
-distributed. This source-only snapshot is intended for private
-review before any public release.
+The included `assets/hooded.png` is the unchanged upstream
+**Hooded_Figure_animated.png by GumpyFunction** from
+[GB Studio Community Assets](https://github.com/DeerTears/GB-Studio-Community-Assets/blob/master/Sprites/Animated/README.md).
+It remains MIT licensed; see [complete MIT notice](assets/LICENSE-community.txt)
+and [source attribution](assets/NOTICE). The generated native sprite
+tile representation maps the six poses to three opaque palette colors
+and transparency. Mirror/floor/arrow artwork is original to Mirror Hall.
+Vendor names and marks identify compatible hardware only; there is no
+affiliation or endorsement.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for source-only contributions,
+bug reports and the release checklist. Never distribute original or
+patched proprietary OS files, games, vendor disassembly or save data.
