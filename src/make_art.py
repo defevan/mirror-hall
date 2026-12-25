@@ -60,9 +60,15 @@ arrows=[]
 for xshift in (0,1):
     a=Image.new('L',(8,8),0);d=ImageDraw.Draw(a)
     d.polygon([(1+xshift,1),(3+xshift,1),(6+xshift,4),(3+xshift,7),(1+xshift,7),(4+xshift,4)],fill=3)
+    # Middle one-pixel spine in the existing muted teal; warm edges remain soft.
+    d.line([(2+xshift,1),(5+xshift,4),(2+xshift,7)],fill=2,width=1)
     arrows.append(tile(a,0,0))
-# Warm inward return motif: unmistakable amber inset and dark leftward arrow.
-back=Image.new('L',(8,8),3);d=ImageDraw.Draw(back)
-d.line((1,4,6,4),fill=1,width=2);d.line((1,4,3,2),fill=1);d.line((1,4,3,6),fill=1)
+# Seamless mirror glass, original warm return icon (no square inset).
+# A clean bold left arrow with a single bright upper edge ties it into
+# the warm frame; surrounding glass matches every adjacent tile.
+back=Image.new('L',(8,8),2);d=ImageDraw.Draw(back)
+d.polygon([(1,3),(4,0),(4,2),(7,2),(7,5),(4,5),(4,7),(1,4)],fill=1)
+d.line([(1,3),(4,0)],fill=3)
+d.line((5,2,7,2),fill=3)
 arrows.append(tile(back,0,0))
 (R/'src'/'arrow-art.asm').write_text('arrow_art:\n'+''.join('    db '+','.join('$%02x'%v for v in t)+'\n' for t in arrows))

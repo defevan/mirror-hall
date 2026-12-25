@@ -1,4 +1,4 @@
-"""Actual v10 stock-browser/raw-JOYP timing simulator; synthetic FAT32 only."""
+"""Actual v11 stock-browser/raw-JOYP timing simulator; synthetic FAT32 only."""
 from pathlib import Path
 import sys,hashlib,json
 from PIL import Image, ImageDraw, ImageFont
@@ -18,11 +18,11 @@ assert stock[:0x1fa4]==rom[:0x1fa4] and stock[0x1fac:0x8000]==rom[0x1fac:0x8000]
 for a,b in ((0xa000,0xa08a),(0xa297,0xa4b1),(0xa677,0xa67f),(0xa88f,0xa894),(0xa9ba,0xb95d)):
  assert stock[OFFSET(a):OFFSET(b)]==rom[OFFSET(a):OFFSET(b)],(hex(a),hex(b))
 assert rom[OFFSET(0xa4b1):OFFSET(0xa4b4)]==bytes.fromhex('c377a6')
-assert hashlib.sha256(rom).hexdigest()=='2c909cee4cc164532cf3acbbea762f2f0d24b045ac2b33e84dcb1b5279627573'
+assert hashlib.sha256(rom).hexdigest()=='76caf8f3b019100496973f859502ff73429190dc9d4714583a3a3f504c66dc76'
 try:build(stock[:-1]+bytes([stock[-1]^1]))
 except ValueError:pass
 else:raise AssertionError('different stock accepted')
-print('PASS exact stock hash, fail closed, original stock actions/directory/loader regions byte-identical; exact V10 output hash')
+print('PASS exact stock hash, fail closed, original stock actions/directory/loader regions byte-identical; exact V11 output hash')
 class Done(Exception):pass
 class Capture(Console):
  def __init__(self,r,tree,raw,keys=(),initial_index=None,swap=False):
@@ -330,5 +330,5 @@ print('PASS native all six original poses, actual OAM flip, VRAM bank0 font unch
 dest=R/'private/preview'
 dest.mkdir(mode=0o700,parents=True,exist_ok=True)
 for name,t,raw in [('open',one,[]),('near',one,[UP]*20),('walk',tree,[RIGHT]*8),('centered-three',{f'Game {i}.gb':b'' for i in range(3)},[0]),('centered-four',{f'Game {i}.gb':b'' for i in range(4)},[0]),('edge-exit',tree,[0]*16),('long-title',longtree,[UP]*20+[0]*100),('child-return',nested,[UP]*20+[0,A,0]+[DOWN]*3+[0]),('child-full',{'Room':{f'Game{i:02d}.gb':b'' for i in range(12)}},[UP]*20+[0,A,0])]:
- x=capture(t,raw);x.wait(20000);im=x.picture();im.save(dest/f'v10-{name}.png');im.resize((640,576),Image.Resampling.NEAREST).save(dest/f'v10-{name}-4x.png')
+ x=capture(t,raw);x.wait(20000);im=x.picture();im.save(dest/f'v11-{name}.png');im.resize((640,576),Image.Resampling.NEAREST).save(dest/f'v11-{name}-4x.png')
 print('ALL PASS — native source execution and synthetic hardware timing; physical hardware still untested.')

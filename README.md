@@ -3,7 +3,7 @@
 A native pixel-art portal-world ROM browser for the EverDrive-GB X7,
 inspired by walking through game worlds rather than navigating a list.
 This is a source-only local patch, not a replacement firmware or an
-official Krikzz product. **Current candidate: V10 (prior versions preserved in Git history).**
+official Krikzz product. **Current candidate: V11 (prior versions preserved in Git history).**
 
 Target: genuine EverDrive-GB X7 Model 17 Rev.E, OS 1.06, FPGA 07, on
 Game Boy Color. It replaces the browser presentation and direction
@@ -12,6 +12,16 @@ game loader, saves, RTC, in-game menu, and other overlays. Exact stock
 input and bounds are enforced. No proprietary OS or ROM binaries are
 included.
 
+## V11 visual refinements
+
+- Back mirror now uses a crisp left-pointing arrow with a warm highlight
+  on continuous blue glass instead of a tan square inset.
+- Thick edge chevrons retain the gentle 1px bounce and warm outline but
+  have a darker teal spine.
+
+Only 29 bytes within three original 8×8 art tiles differ from V10.
+Executable code, palette, loader, movement and startup are unchanged.
+
 ## V10 refinements
 
 - **Tan transitions:** keep LCD enabled and apply a uniform floor-tan
@@ -19,7 +29,7 @@ included.
   Restore the proper palette in early VBlank after the completed draw;
   a short tan screen is intentional instead of the LCD-off white flash.
 - **Return portals:** child rooms spawn the traveler beside a distinct
-  amber Back portal at the bottom center. Approach it and press A to
+  Back portal at the bottom center. Approach it and press A to
   return through the original B dispatcher; B remains compatible.
   Returning places the traveler beside the original parent portal and
   restores the selected directory index. Root rooms have no Back portal.
@@ -29,7 +39,7 @@ included.
 Child and empty rooms on every adjoining segment retain the Back portal
 without changing stock item counts or metadata. V9 normalized movement,
 transparent focus cursor, directional animation and compact title marquee
-remain intact. Physical IPS behavior still needs testing.
+remain intact. V10 was confirmed on the owner’s hardware.
 
 ## Controls
 
@@ -48,7 +58,7 @@ remain intact. Physical IPS behavior still needs testing.
 
 ## Build locally
 
-Python 3.13 and Pillow 12.3.0 were used for V10. Set up a local virtual
+Python 3.13 and Pillow 12.3.0 were used for V11. Set up a local virtual
 environment and install the pinned dependency:
 
 ```sh
@@ -89,18 +99,19 @@ not download stock OS files.
 ```sh
 python src/make_art.py
 python patch.py
-python tests/check_v10.py
-python tests/extra_v10.py
+python tests/check_v11.py
+python tests/extra_v11.py
+python tests/art_v11.py
 ```
 
 The art generator regenerates the tile source from the included licensed
 sprite strip and original procedural floor/mirror art. Matching
-bytes are embedded in the V10 browser assembly. The patcher writes only
+bytes are embedded in the V11 browser assembly. The patcher writes only
 the local ignored file `private/test-card/GBCSYS/GBCOS.BIN`; expected
-V10 SHA-256:
+V11 SHA-256:
 
 ```text
-2c909cee4cc164532cf3acbbea762f2f0d24b045ac2b33e84dcb1b5279627573
+76caf8f3b019100496973f859502ff73429190dc9d4714583a3a3f504c66dc76
 ```
 
 Keep the entire `private/` directory off Git. The build never requires
@@ -129,7 +140,8 @@ actual loader/save/RTC/in-game routines remain unchanged; no firmware
 or validation modifications. The virtual Back portal uses stock B
 dispatch respecting button inversion, never a synthetic file entry.
 
-Core and extra suites verify 2,467 primary and 459 extra frame samples:
+Core, extra and art suites verify 2,467 primary, 459 extra and
+90 additional frame samples (3,016 total):
 all layouts 1–12, empty/nested/multi-segment rooms, actual selected
 index 272 parent restoration and stock launch metadata/stack, logical
 A/B inversion and fallback, six poses, normalized diagonal motion,
@@ -139,9 +151,11 @@ Actual destination map completes before reveal; uniform tan frames
 are verified. No dropped VRAM/OAM timing or SD writes; unchanged
 proximity movement causes no room redraw or SD reads.
 
-The exact V10 binary hash and mutated input rejection are verified.
-Earlier V7–V9 versions were tested by the owner; V10 awaits its physical
-test. No hardware was accessed during repository preparation. Reports
+The exact V11 binary hash and mutated input rejection are verified.
+The art suite rebuilds V10 from its signed source commit in Git history
+(a full clone is required), verifies V10 output hash, and proves exactly
+29 altered bytes within the three art tiles. Earlier V7–V10 versions were
+tested by the owner; V11 awaits its physical test. No hardware was accessed during repository preparation. Reports
 and preview images are local, not part of the source release.
 
 ## License and attribution
