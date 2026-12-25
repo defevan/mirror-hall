@@ -566,6 +566,9 @@ swap_actions:
     xor 3
     ld b,a
 room_action:
+    ; Logical B has no browser action. Only A at an actual Back mirror
+    ; may synthesize the original stock parent dispatch below.
+    res 1,b
     bit 0,b
     jr z,action_ok
     ld a,[near_slot]
@@ -589,7 +592,7 @@ action_ok:
 walk:
     ld a,[held]
     and $f0
-    jp z,update_player
+    jr z,walk_y
 moving:
     call choose_step
     ld hl,px

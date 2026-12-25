@@ -1,4 +1,4 @@
-"""Rebuild exact historical V11/V12 from tracked Git sources, never old private ROMs."""
+"""Rebuild exact historical V11/V12/V13 from tracked Git sources, never old private ROMs."""
 import hashlib
 import json
 from pathlib import Path
@@ -41,3 +41,8 @@ def rebuild_v11(root):
 def rebuild_v12(root):
     return rebuild(root, "5b4a656c0aace75637767f1301a13cffe925b942",
                    "6b7bed95d051e30ecef1aece89139fe93c7c05f07fcff05d546f1cabc9c5705c")
+
+
+def rebuild_v13(root):
+    return rebuild(root, "1ce409e44b49f0c4997b4cf0730786aa6fd2a3a0",
+                   "49341ee59e25446c275bb6b7826f41fbe6dd3d151fe53a560c97516fdce9bd54")

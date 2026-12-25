@@ -1,4 +1,4 @@
-"""Actual v13 stock-browser/raw-JOYP timing simulator; synthetic FAT32 only."""
+"""Actual v14 stock-browser/raw-JOYP timing simulator; synthetic FAT32 only."""
 from pathlib import Path
 import sys,hashlib,json
 from PIL import Image, ImageDraw, ImageFont
@@ -18,11 +18,11 @@ assert stock[:0xa7d]==rom[:0xa7d] and rom[0xa7d]==0 and stock[0xa7e:0x1fa4]==rom
 for a,b in ((0xa000,0xa08a),(0xa297,0xa4b1),(0xa677,0xa67f),(0xa88f,0xa894),(0xa9ba,0xb95d)):
  assert stock[OFFSET(a):OFFSET(b)]==rom[OFFSET(a):OFFSET(b)],(hex(a),hex(b))
 assert rom[OFFSET(0xa4b1):OFFSET(0xa4b4)]==bytes.fromhex('c377a6')
-assert hashlib.sha256(rom).hexdigest()=='49341ee59e25446c275bb6b7826f41fbe6dd3d151fe53a560c97516fdce9bd54'
+assert hashlib.sha256(rom).hexdigest()=='42b4fffb931e1d9171a44f2b9a1a65fac5cb3783ab3276ab29fa0be08ce35422'
 try:build(stock[:-1]+bytes([stock[-1]^1]))
 except ValueError:pass
 else:raise AssertionError('different stock accepted')
-print('PASS exact stock hash, fail closed, original stock actions/directory/loader regions byte-identical; exact V13 output hash')
+print('PASS exact stock hash, fail closed, original stock actions/directory/loader regions byte-identical; exact V14 output hash')
 class Done(Exception):pass
 class Capture(Console):
  def __init__(self,r,tree,raw,keys=(),initial_index=None,swap=False):
@@ -225,10 +225,10 @@ print('PASS exact stock loader entry and stack, true filename/metadata, sprite c
 sw=check_world(capture(one,[UP]*20+[0,B],[A],swap=True),'original A/B swap option')
 assert sw.loader
 nested={'Archive.gb':{'Cave Noire.gb':b'x'*32768,'Other.gbc':b'x'*32768}}
-n=check_world(capture(nested,[UP]*20+[0,A,0]+[LEFT]*5+[0,B,0]),'room portal enters actual directory, B returns')
-assert any(h['depth']==1 and h['count']==2 for h in n.hist) and n.hist[-1]['depth']==0
-e=check_world(capture({'Empty':{}},[UP]*20+[0,A,0]+[LEFT]*12+[A,0,B,0]),'empty room freely walkable, A no-op, B back')
-assert any(h['count']==0 for h in e.hist) and e.hist[-1]['depth']==0
+n=check_world(capture(nested,[UP]*20+[0,A,0]+[LEFT]*5+[0,B,0]),'room portal enters actual directory, B ignored')
+assert any(h['depth']==1 and h['count']==2 for h in n.hist) and n.hist[-1]['depth']==1
+e=check_world(capture({'Empty':{}},[UP]*20+[0,A,0]+[LEFT]*12+[A,0,B,0]),'empty room freely walkable, A and B no-op in open floor')
+assert any(h['count']==0 for h in e.hist) and e.hist[-1]['depth']==1
 settings=check_world(capture(one,[0,SELECT,0],[B]),'stock settings menu and no ghost sprite')
 assert settings.dialogs
 # Back mirror is an actual synthetic portal, not extension of stock index.
@@ -259,9 +259,9 @@ assert {h['base'] for h in cross.hist if h['depth']==1}=={0,12,24}
 assert cross.hist[-1]['depth']==0 and (cross.hist[-1]['x'],cross.hist[-1]['y'])==(68,82)
 assert len(cross.calls)==1 and not cross.loader
 assert all((h['map'][13*32+8+33]==0x36)==(h['base']==0) for h in cross.hist if h['depth']==1)
-# Stock B remains available from a non-first segment if desired.
-bfallback=check_world(capture(child_tree,enter+[B,0]),'later child room stock B fallback')
-assert bfallback.hist[-1]['depth']==0 and len(bfallback.calls)==1
+# Logical B cannot leave later room; must walk to the first Back portal.
+bfallback=check_world(capture(child_tree,enter+[B,0]),'later child room logical B ignored')
+assert bfallback.hist[-1]['depth']==1 and bfallback.hist[-1]['base']==12 and len(bfallback.calls)==1
 # Nested child -> grandchild -> child -> root. Original index restored each time.
 nested2={'Archive':{'Inside':{'Game.gb':b''}}}
 d=check_world(capture(nested2,[UP]*20+[0,A,0]+[UP]*20+[0,A,0]+[DOWN]*3+[0,A,0]+[DOWN]*36+[0,A,0]),'two nested return mirrors')
@@ -341,5 +341,5 @@ print('PASS native all six original poses, actual OAM flip, VRAM bank0 font unch
 dest=R/'private/preview'
 dest.mkdir(mode=0o700,parents=True,exist_ok=True)
 for name,t,raw in [('open',one,[]),('near',one,[UP]*20),('walk',tree,[RIGHT]*8),('centered-three',{f'Game {i}.gb':b'' for i in range(3)},[0]),('centered-four',{f'Game {i}.gb':b'' for i in range(4)},[0]),('edge-exit',tree,[0]*16),('long-title',longtree,[UP]*20+[0]*100),('child-return',nested,[UP]*20+[0,A,0]+[DOWN]*3+[0]),('child-full',{'Room':{f'Game{i:02d}.gb':b'' for i in range(12)}},[UP]*20+[0,A,0])]:
- x=capture(t,raw);x.wait(20000);im=x.picture();im.save(dest/f'v13-{name}.png');im.resize((640,576),Image.Resampling.NEAREST).save(dest/f'v13-{name}-4x.png')
+ x=capture(t,raw);x.wait(20000);im=x.picture();im.save(dest/f'v14-{name}.png');im.resize((640,576),Image.Resampling.NEAREST).save(dest/f'v14-{name}-4x.png')
 print('ALL PASS — native source execution and synthetic hardware timing; physical hardware still untested.')

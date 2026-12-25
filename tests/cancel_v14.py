@@ -1,7 +1,7 @@
 """Real stock Game Menu B cancel, with a physically held button after menu return."""
 from pathlib import Path
 import hashlib
-p=Path(__file__).with_name('check_v13.py');scope={'__file__':str(p.resolve())}
+p=Path(__file__).with_name('check_v14.py');scope={'__file__':str(p.resolve())}
 exec(compile(p.read_text().split("one={'Cave Noire.gb'")[0],str(p),'exec'),scope)
 capture=scope['capture'];check=scope['check_world'];identity=scope['identity'];stock=scope['stock'];rom=scope['rom'];lab=scope['lab'];OFFSET=scope['OFFSET'];R=scope['R']
 A=scope['A'];B=scope['B'];UP=scope['UP'];DOWN=scope['DOWN'];LEFT=scope['LEFT'];RIGHT=scope['RIGHT'];SELECT=scope['SELECT']
@@ -12,21 +12,8 @@ assert hashlib.sha256(old).hexdigest()=='6b7bed95d051e30ecef1aece89139fe93c7c05f
 assert old[:0x8000]==rom[:0x8000] and old[0xa000:]==rom[0xa000:]
 for a,z in ((0xa000,0xa08a),(0xa297,0xa4b1),(0xa677,0xa67f),(0xa88f,0xa894),(0xa9ba,0xb95d)):
  assert old[OFFSET(a):OFFSET(z)]==rom[OFFSET(a):OFFSET(z)]
-# Original synthetic 32 KiB metadata fixture, not an executable game.
-# Header fields required by stock menu are generated locally; no
-# Nintendo logo, proprietary ROM, personal artifact or game code.
-fixture=bytearray(32768)
-title=b"MIRROR DEMO"
-fixture[0x134:0x134+len(title)]=title
-fixture[0x143]=0x80  # CGB capable metadata
-fixture[0x147]=0     # ROM-only mapper declaration
-fixture[0x148]=0     # 32 KiB declared ROM size
-fixture[0x149]=0     # no RAM
-checksum=0
-for value in fixture[0x134:0x14d]:
-    checksum=(checksum-value-1)&255
-fixture[0x14d]=checksum
-game=bytes(fixture)
+from synthetic_fixture import game_metadata
+game=game_metadata()
 one={'Homebrew.gbc':game}
 def signature(h):
  # Offscreen scratch cells and two animating edge-chevron phase tiles are
@@ -52,9 +39,9 @@ enter=[UP]*20+[0,A,0]+[UP]*20+[0]
 n=check(capture(tree,enter+pause,[B]),'child Game Menu cancel with held B')
 menu(n);assert len(n.calls)==2 and n.hist[-1]['depth']==1
 assert signature(n.hist[len(enter)])==signature(n.hist[-1]);print('PASS child exact folder/index/pose/position preserved')
-# Deliberate newly pressed B after a release still navigates back normally.
-f=check(capture(tree,enter+pause+[B,0],[B]),'cancel then release then fresh B goes to parent')
-assert f.hist[-1]['depth']==0 and len(f.calls)==2
+# Deliberate newly pressed B after release remains inert in the browser.
+f=check(capture(tree,enter+pause+[B,0],[B]),'cancel then release then fresh B is ignored in browser')
+assert f.hist[-1]['depth']==1 and len(f.calls)==2 and signature(f.hist[-1])==signature(n.hist[-1])
 # Deeply nested child with later display, actual leftward and rightward
 # transition preserved; browse a real local homebrew game in second segment.
 files={f'Game{i:02d}.gbc':game for i in range(15)}
@@ -80,4 +67,4 @@ assert len(l.calls)==2 and l.calls[-1:]==s.calls and list(map(identity,l.loader)
 print('PASS actual stock launch handoff after canceled dialog, exact selected 272 identity and stack')
 # Capture actual restored portal after B held and released, before deliberate
 # navigation. Menu itself stays stock; current sprite/plaque is restored.
-z.wait(20000);z.picture().resize((640,576),scope['Image'].Resampling.NEAREST).save(R/'private/preview/v13-cancel-restored-4x.png')
+z.wait(20000);z.picture().resize((640,576),scope['Image'].Resampling.NEAREST).save(R/'private/preview/v14-cancel-restored-4x.png')

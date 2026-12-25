@@ -16,10 +16,10 @@ ALLOW = {
     "assets/LICENSE-community.txt", "assets/NOTICE", "assets/hooded.png",
     "patch.py", "requirements.txt", "src/arrow-art.asm",
     "src/browser.asm", "src/glyphs.asm", "src/make_art.py",
-    "src/walk-art1.asm", "src/walk-art2.asm", "tests/rebuild_reference.py",
+    "src/walk-art1.asm", "src/walk-art2.asm", "tests/rebuild_reference.py", "tests/synthetic_fixture.py",
     "tools/setup_dependencies.py", "tools/audit_history.py",
 }
-TEST = re.compile(r"tests/(?:check|extra|art|startup|cancel)_v[0-9]+\.py")
+TEST = re.compile(r"tests/(?:check|extra|art|startup|cancel|buttons)_v[0-9]+\.py")
 MIT_PNG_SHA256 = "8098fb86f66ff9796d2f9f8f2a9f01c45746b7f7608fd6b28fc687e976a63682"
 SUSPICIOUS = {
     "private path": re.compile(rb"(?<![A-Za-z0-9])/(?:home|Users|root|workspace)/[A-Za-z0-9_.-]+"),

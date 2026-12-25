@@ -4,7 +4,7 @@ A native pixel-art portal-world ROM browser for the EverDrive-GB X7.
 Walk through a hall of mirrors to choose games and folders instead of
 navigating a list.
 
-**V13 is an experimental, source-only local patch.** It is not firmware,
+**V14 is an experimental, source-only local patch.** It is not firmware,
 not a standalone OS, and not an official Krikzz product. This repository
 does not distribute original or modified proprietary OS files.
 
@@ -21,7 +21,10 @@ not supported by this patch.
 - Centered layouts with up to twelve regular entries per segment.
   Walk through an available screen edge to reach adjacent entries.
   A dedicated Back mirror exists only in the first child-room segment;
-  B remains a compatible fallback from any child room.
+  enter it with logical A to return. Browser logical B is inert in
+  every room, including while focused on Back. Stock dialog B still
+  cancels normally. With stock A/B inversion, physical B becomes
+  logical A and physical A becomes logical B.
 - Long titles scroll in a compact name strip. GB/GBC suffixes are hidden
   in the display copy only. The actual stock file paths, selection IDs,
   A/B inversion, Select and Start behavior are retained.
@@ -29,16 +32,17 @@ not supported by this patch.
   cosmetic initialization text is blanked; startup instructions and
   error messages remain unchanged. Earlier cartridge firmware output
   is not controlled by this patch.
-- **V13:** held action buttons are latched on stock menu handoff. Canceling
+- Held action buttons are latched on stock menu handoff. Canceling
   the stock Game Menu with B no longer becomes a second browser Back
-  action. Position/selection/room are retained; releasing and pressing
-  B again still goes back. A new focus can briefly settle after redraw.
+  action. Position/selection/room are retained; B remains inert in the
+  browser even after release. A fresh supported action (A, Select or
+  Start) works immediately. A new focus can briefly settle after redraw.
 
 ## Build locally
 
 Install Git and Python 3.13 (tested with Pillow 12.3.0 on Linux).
 Use a complete Git clone, not a shallow clone or downloaded source ZIP,
-because two tests rebuild exact earlier source revisions from Git history.
+because regression tests rebuild exact earlier source revisions from Git history.
 
 ```sh
 git clone https://github.com/defevan/mirror-hall.git
@@ -81,18 +85,19 @@ No other input is accepted. Then build and test:
 ```sh
 python src/make_art.py
 python patch.py
-python tests/check_v13.py
-python tests/extra_v13.py
-python tests/art_v13.py
-python tests/startup_v13.py
-python tests/cancel_v13.py
+python tests/check_v14.py
+python tests/extra_v14.py
+python tests/art_v14.py
+python tests/startup_v14.py
+python tests/cancel_v14.py
+python tests/buttons_v14.py
 ```
 
 The output is local only: `private/test-card/GBCSYS/GBCOS.BIN`.
-Expected V13 SHA-256 (81,920 bytes):
+Expected V14 SHA-256 (81,920 bytes):
 
 ```text
-49341ee59e25446c275bb6b7826f41fbe6dd3d151fe53a560c97516fdce9bd54
+42b4fffb931e1d9171a44f2b9a1a65fac5cb3783ab3276ab29fa0be08ce35422
 ```
 
 Keep `private/` out of Git. Art regeneration produces the tile source
@@ -110,13 +115,13 @@ only ignored local previews. No real game ROM or card is required.
    edit saves, copy output into a public release, or use your main card
    for the initial trial. Safely eject the card.
 3. Cold power-on. Check navigation, child and later-room return behavior,
-   B cancel/release/repress, settings, and title/arrow rendering on your
+   B cancel in stock dialogs, browser B inertness, A-only Back return, settings, and title/arrow rendering on your
    actual display. Test a disposable game's save and power cycle before
    using existing saves. Power off and restore the known-good file/card
    if anything behaves unexpectedly.
 
 No guarantee of every hardware, IPS, save, RTC or save-state behavior.
-Earlier builds were tested by the owner; V13's final regression is
+Earlier builds were tested by the owner; V14's final regression is
 simulated and its physical hardware verification is pending.
 
 ## Verification and technical limits
@@ -129,14 +134,20 @@ palette data are allowed; no firmware, authentication or validation
 modifications. This is original browser presentation/action glue using
 stock interfaces, not a distributed vendor disassembly.
 
-All five suites passed: **4,064 asserted timing samples** (2,902 core,
-597 extra, 90 art, 475 cancellation), plus exact startup and four
+All six suites passed: **4,741 asserted timing samples** (2,902 core,
+597 extra, 90 art, 475 cancellation, 677 button regression), plus exact startup and four
 synthetic result-code error/warning render comparisons. The tests
-rebuild pinned V11/V12 from signed source history (no old binary
+rebuild pinned V11/V12/V13 from signed source history (no old binary
 dependencies), verify exact source and output hashes, unchanged art,
 no later-room hidden Back action, actual parent index 272 restoration,
 normalized movement, cursor overlap/priority, completed tan reveal,
 stock menu cancellation and exact loader handoff after a fresh action.
+The browser-button suite verifies logical B inertness in root, child,
+later segment and nested rooms; only logical A on Back returns the
+parent. A synthetic counterfactual removing the two-byte action latch
+reopens Main Menu on held B+Select or prematurely exits on held
+B+Start; the real V14 consumes both held chords and supports fresh
+Start immediately. The counterfactual exists only in test memory.
 The cancellation fixture is metadata only; it is not an executable
 game. No dropped timing writes or SD writes were observed in those
 simulated traces. Hardware and actual initialization error detection are
