@@ -121,8 +121,10 @@ only ignored local previews. No real game ROM or card is required.
    if anything behaves unexpectedly.
 
 No guarantee of every hardware, IPS, save, RTC or save-state behavior.
-Earlier builds were tested by the owner; V14's final regression is
-simulated and its physical hardware verification is pending.
+The owner tested V14's navigation on the supported physical hardware
+and approved it. The regression counts below are simulated; physical
+save, RTC, save-state and every game/display combination have not been
+independently validated.
 
 ## Verification and technical limits
 
